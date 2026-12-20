@@ -2,7 +2,7 @@ name: Quality checks
 
 on:
   push:
-    branches: [main]
+    branches: [feature/dowvideo-v11.0-modern-menu]
   pull_request:
     branches: [main]
 
