@@ -22,8 +22,14 @@ jobs:
         run: |
           bash -n dowvideo_v9_1.sh
           bash -n dowvideo_v10_1.sh
+          bash -n dowvideo_v11_0.sh
           bash dowvideo_v10_1.sh --help
           test "$(bash dowvideo_v10_1.sh url-type https://cdn.example/video.m3u8)" = "HLS"
+          bash dowvideo_v11_0.sh --help
+          bash dowvideo_v11_0.sh --version
+          test "$(bash dowvideo_v11_0.sh url-type https://cdn.example/video.m3u8)" = "HLS"
+          test "$(bash dowvideo_v11_0.sh url-type https://cdn.example/video.mpd)" = "DASH"
+          bash dowvideo_v11_0.sh self-test
       - name: Run Python unit tests
         run: python -m unittest discover -s tests -v
       - name: Validate X-RAY CLI
