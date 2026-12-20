@@ -318,7 +318,7 @@ disk_free_mb(){
   k="$(df -Pk "$OUT" 2>/dev/null | awk 'NR==2 {print $4; exit}')"
   case "$k" in ''|*[!0-9]*) printf '?';; *) awk -v k="$k" 'BEGIN{printf "%.0f",k/1024}';; esac
 }
-color_enabled(){ [ "$NO_COLOR" != 1 ] && [ -t 1 ] && [ "\${TERM:-dumb}" != dumb ]; }
+color_enabled(){ [ "$NO_COLOR" != 1 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; }
 paint(){ local c="$1"; shift; if color_enabled; then printf '\033[%sm%s\033[0m' "$c" "$*"; else printf '%s' "$*"; fi; }
 term_width(){
   local w
@@ -346,7 +346,7 @@ menu_stats(){
 }
 render_menu(){
   term_width
-  if [ -t 1 ] && [ "\${TERM:-dumb}" != dumb ]; then printf '\033[H\033[2J'; fi
+  if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then printf '\033[H\033[2J'; fi
   printf '\n'; rule; printf '\n'
   paint '1;38;5;45' '                 D O W V I D E O'; printf '\n'
   paint '38;5;244' '                 V12.0.0  /  TERMUX'; printf '\n\n'
