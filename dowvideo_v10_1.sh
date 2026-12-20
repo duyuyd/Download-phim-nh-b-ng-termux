@@ -242,7 +242,7 @@ if [ -n "$SUBCMD" ]; then
   esac
 fi
 if [ "$NON_INTERACTIVE" = 1 ]; then [ "$CLI_STATS" = 1 ] && { show_stats; exit; }; [ "$CLI_CLEANUP" = 1 ] && { cleanup_cache; exit; }; need_tools || exit 1; [ -n "$CLI_QUEUE" ] && { queue_run "$CLI_QUEUE"; exit $?; }; [ -n "$CLI_URL" ] || { usage; exit 2; }; valid_url "$CLI_URL" || exit 2; if [ "$CLI_AUTO" = 1 ]; then auto_download "$CLI_URL"; else analyze_url "$CLI_URL"; fi; exit $?; fi
-while true; do clear 2>/dev/null || true; printf '%s\n' '====================================' "$APP" '===================================='; printf 'Lưu tại: %s\n\n' "$OUT"; printf '%s\n' '1. X-RAY: phân tích HTML / iframe / media' '2. Xác minh URL ứng viên' '3. AUTO: dán link trang/video để tự tải' '4. Tải HLS/DASH đã xác minh bằng FFmpeg' '5. Xem định dạng yt-dlp' '6. Kiểm tra công cụ' '7. Cập nhật Termux và yt-dlp' '8. Xem báo cáo URL' '9. Kiểm tra công cụ nâng cao' '10. Chẩn đoán HTTP' '11. Queue TSV/JSON' '12. Xem lịch sử' '13. Thống kê' '14. Dọn cache' '0. Thoát'; printf '\nChọn [0-14]: '; read -r choice; case "$choice" in
+while true; do clear 2>/dev/null || true; printf '%s\n' '====================================' "$APP" '===================================='; printf 'Lưu tại: %s\n\n' "$OUT"; printf '%s\n' '1. X-RAY: phân tích HTML / iframe / media' '2. Xác minh URL ứng viên' '3. AUTO: dán link trang/video để tự tải' '4. Tải HLS/DASH đã xác minh bằng FFmpeg' '5. Xem định dạng yt-dlp' '6. Kiểm tra công cụ' '7. Cập nhật Termux và yt-dlp' '8. Xem báo cáo URL' '9. Kiểm tra công cụ nâng cao' '10. Chẩn đoán HTTP' '11. Queue TSV/JSON' '12. Xem lịch sử' '13. Thống kê' '14. Dọn cache' '15. Doctor' '16. Validate-all' '17. Retry-failed' '18. URL type' '19. Chọn preset' '20. Audio-only' '21. Metadata sidecar' '22. Thông báo Android' '0. Thoát'; printf '\nChọn [0-22]: '; read -r choice; case "$choice" in
 1) analyze_page(){ ask_url && analyze_url "$INPUT_URL"; }; analyze_page; pause;;
 2) verify_candidate; pause;;
 3) download_direct; pause;;
@@ -257,5 +257,13 @@ while true; do clear 2>/dev/null || true; printf '%s\n' '=======================
 12) show_history; pause;;
 13) show_stats; pause;;
 14) cleanup_cache; pause;;
+15) doctor; pause;;
+16) validate_all; pause;;
+17) retry_failed; pause;;
+18) printf 'URL: '; read -r u; url_type "$u"; pause;;
+19) printf 'Preset [best/1080p/720p/480p/worst/audio]: '; read -r p; case "$p" in best|1080p|720p|480p|worst|audio) CLI_PRESET="$p"; [ "$p" = audio ] && CLI_AUDIO=1;; *) red 'Preset không hợp lệ.';; esac; pause;;
+20) [ "$CLI_AUDIO" = 1 ] && CLI_AUDIO=0 || CLI_AUDIO=1; echo "Audio-only=$CLI_AUDIO"; pause;;
+21) [ "$CLI_META" = 1 ] && CLI_META=0 || CLI_META=1; echo "Metadata=$CLI_META"; pause;;
+22) [ "$CLI_NOTIFY" = 1 ] && CLI_NOTIFY=0 || CLI_NOTIFY=1; echo "Notify=$CLI_NOTIFY"; pause;;
 0) exit 0;; *) red 'Lựa chọn không hợp lệ'; sleep 1;; esac
 done
