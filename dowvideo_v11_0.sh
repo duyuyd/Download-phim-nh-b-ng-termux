@@ -101,7 +101,7 @@ self_test(){
   for x in bash python curl; do command -v "$x" >/dev/null 2>&1 && green "[OK] $x" || { red "[FAIL] $x"; fail=1; }; done
   tmp="$CACHE/selftest.$$"; mkdir -p "$tmp"
   printf '%s\\n' '<video src="https://cdn.example.test/v.mp4"></video>' > "$tmp/test.html"
-  extract_builtin "$tmp/test.html" "https://example.test/watch" "$tmp/out.tsv" >/dev/null 2>&1 && grep -q 'v.mp4' "$tmp/out.tsv" && green '[OK] X-RAY' || { red '[FAIL] X-RAY'; fail=1; }
+  _extract "$tmp/test.html" "https://example.test/watch" "$tmp/out.tsv" >/dev/null 2>&1 && grep -q 'v.mp4' "$tmp/out.tsv" && green '[OK] X-RAY' || { red '[FAIL] X-RAY'; fail=1; }
   printf abc > "$tmp/bad.mp4"
   validate_file "$tmp/bad.mp4" && { red '[FAIL] validator accepted junk'; fail=1; } || green '[OK] validator rejects junk'
   rm -rf "$tmp"; [ "$fail" -eq 0 ] && green 'SELF-TEST PASS' || red 'SELF-TEST FAIL'; return "$fail"
