@@ -30,7 +30,12 @@ if grep -Eq "command not found|No such file or directory" <<< "$menu"; then
   printf '%s\n' "$menu"
   exit 1
 fi
-echo "[8/8] Menu handler completeness"
+echo "[8/9] Setup wizard writes a valid config"
+printf "\\n\\n\\n\\n" | bash dowvideo_v12_0.sh wizard >/dev/null
+test -s "$HOME/.config/dowvideo/config"
+grep -q "^DOWVIDEO_OUT=" "$HOME/.config/dowvideo/config"
+grep -q "^DOWVIDEO_CONCURRENT_FRAGMENTS=" "$HOME/.config/dowvideo/config"
+echo "[9/9] Menu handler completeness"
 for fn in analyze_page verify_candidate download_direct hls_download show_formats check_tools update_tools show_report http_diag queue_run show_history show_stats cleanup_cache doctor validate_all retry_failed url_type run_wizard self_test show_current_settings; do
   grep -q "^$fn(){" dowvideo_v12_0.sh
 done
