@@ -1,0 +1,28 @@
+# Local downloads and runtime state
+downloads/
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.ts
+*.m4v
+
+# Termux/local settings and credentials
+cookies*.txt
+*.cookies
+.env
+.config/
+.cache/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
