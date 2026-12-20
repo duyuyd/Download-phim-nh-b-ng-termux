@@ -1,0 +1,30 @@
+name: Quality checks
+
+on:
+  push:
+    branches: [release/dowvideo-v12.0.0]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate Bash syntax and V10 CLI smoke test
+        run: |
+          bash -n dowvideo_v9_1.sh
+          bash -n dowvideo_v10_1.sh
+          bash dowvideo_v10_1.sh --help
+          test "$(bash dowvideo_v10_1.sh url-type https://cdn.example/video.m3u8)" = "HLS"
+      - name: Run Python unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Validate X-RAY CLI
+        run: python src/dowvideo/xray.py --help
