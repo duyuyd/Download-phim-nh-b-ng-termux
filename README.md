@@ -24,7 +24,11 @@
 - **Kiểm định đầu ra:** Dùng FFprobe kiểm tra video stream, dung lượng và thời lượng để loại tệp rỗng/placeholder.
 - **Tiếp tục và thử lại:** yt-dlp hỗ trợ resume, fragment retry và tải nhiều phân đoạn.
 - **Proxy / cookies / rate limit:** Có thể truyền tùy chọn từ dòng lệnh khi bạn có quyền sử dụng.
-- **Queue:** Hỗ trợ danh sách TSV hoặc JSON.
+- **Preset chất lượng:** best, 1080p, 720p, 480p, worst; có chế độ chỉ tách audio sang M4A.
+- **Metadata:** Có thể lưu sidecar `.info.json` cùng video.
+- **CLI V10.1:** inspect, fetch, batch, doctor, validate-all, retry-failed và url-type.
+- **Log / thông báo:** Hỗ trợ JSON log, JSON event và thông báo Android khi hoàn tất.
+- **Queue:** Hỗ trợ danh sách TSV hoặc JSON; xử lý tuần tự để giảm xung đột trên Android.
 - **Lịch sử và báo cáo:** Lưu kết quả trong cache riêng của Termux.
 
 ## 📱 Cài đặt trên Android / Termux
@@ -125,6 +129,8 @@ bash "$HOME/dowvideo/dowvideo_v10_1.sh" doctor
 bash "$HOME/dowvideo/dowvideo_v10_1.sh" validate-all
 bash "$HOME/dowvideo/dowvideo_v10_1.sh" retry-failed
 bash "$HOME/dowvideo/dowvideo_v10_1.sh" url-type "https://cdn.example/video.m3u8"
+bash "$HOME/dowvideo/dowvideo_v10_1.sh" stats
+bash "$HOME/dowvideo/dowvideo_v10_1.sh" cleanup
 ```
 
 Preset và metadata:
