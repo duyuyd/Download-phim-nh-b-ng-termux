@@ -19,7 +19,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Validate Bash syntax
-        run: bash -n dowvideo_v9_1.sh
+        run: |
+          bash -n dowvideo_v9_1.sh
+          bash -n dowvideo_v10_1.sh
       - name: Run Python unit tests
         run: python -m unittest discover -s tests -v
       - name: Validate X-RAY CLI
