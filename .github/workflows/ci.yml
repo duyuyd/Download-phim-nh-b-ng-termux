@@ -22,7 +22,9 @@ jobs:
         run: |
           bash -n dowvideo_v9_1.sh
           bash -n dowvideo_v10_1.sh
+          bash -n dowvideo_v12_0.sh
           bash dowvideo_v10_1.sh --help
+          bash tests/test_v12_release.sh
           test "$(bash dowvideo_v10_1.sh url-type https://cdn.example/video.m3u8)" = "HLS"
       - name: Run Python unit tests
         run: python -m unittest discover -s tests -v
