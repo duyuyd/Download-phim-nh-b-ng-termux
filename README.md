@@ -8,6 +8,8 @@
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%20%7C%20Termux-green">
   <img alt="Shell" src="https://img.shields.io/badge/shell-Bash-121011?logo=gnubash">
+  <img alt="Analyzer" src="https://img.shields.io/badge/analyzer-Python-3776AB?logo=python&logoColor=white">
+  <img alt="CI" src="https://github.com/duyuyd/Download-phim-nh-b-ng-termux/actions/workflows/ci.yml/badge.svg">
   <img alt="Version" src="https://img.shields.io/badge/version-9.1-blue">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-informational">
 </p>
@@ -17,7 +19,7 @@
 ## ✨ Tính năng
 
 - **AUTO URL:** Dán URL trang hoặc URL media; thử yt-dlp trước, sau đó phân tích nguồn công khai.
-- **X-RAY:** Phân tích HTML, thẻ video/source, iframe, script và URL media được nhúng tĩnh.
+- **X-RAY:** Module Python riêng tại `src/dowvideo/xray.py` phân tích HTML, thẻ video/source, iframe, script và URL media được nhúng tĩnh. Bash gọi module này từ repository.
 - **HLS/DASH:** Nhận diện playlist HLS (`.m3u8`) và manifest DASH (`.mpd`), kiểm tra nội dung trước khi tải.
 - **Kiểm định đầu ra:** Dùng FFprobe kiểm tra video stream, dung lượng và thời lượng để loại tệp rỗng/placeholder.
 - **Tiếp tục và thử lại:** yt-dlp hỗ trợ resume, fragment retry và tải nhiều phân đoạn.
@@ -47,26 +49,24 @@ ffmpeg -version
 ffprobe -version
 ```
 
-### 2. Tải V9.1 trực tiếp từ GitHub
+### 2. Tải đầy đủ repository từ GitHub
 
-Chạy nguyên khối lệnh:
+V9.1 cần cả file Bash và module Python X-RAY. Vì vậy phải clone toàn bộ repository, không tải riêng file Bash.
 
 ```bash
-mkdir -p "$HOME/downloads"
-cd "$HOME/downloads"
-
-curl -fL \
-  "https://raw.githubusercontent.com/duyuyd/Download-phim-nh-b-ng-termux/main/dowvideo_v9_1.sh" \
-  -o dowvideo_v9_1.sh
-
+pkg install -y git
+cd "$HOME"
+git clone https://github.com/duyuyd/Download-phim-nh-b-ng-termux.git dowvideo
+cd "$HOME/dowvideo"
 chmod +x dowvideo_v9_1.sh
-bash -n dowvideo_v9_1.sh && echo "Bash syntax: OK"
+bash -n dowvideo_v9_1.sh
+python src/dowvideo/xray.py --help
 ```
 
 ### 3. Chạy chương trình
 
 ```bash
-bash "$HOME/downloads/dowvideo_v9_1.sh"
+bash "$HOME/dowvideo/dowvideo_v9_1.sh"
 ```
 
 Lần đầu, thư mục lưu mặc định là:
@@ -93,51 +93,43 @@ Nếu AUTO không tìm thấy nguồn hợp lệ, chọn **1 — X-RAY** để x
 
 ## 🔄 Cập nhật lên phiên bản mới
 
-Chạy lại lệnh tải từ GitHub để thay file cũ:
+Sao lưu thư mục dự án trước, sau đó kéo toàn bộ thay đổi mới:
 
 ```bash
-curl -fL \
-  "https://raw.githubusercontent.com/duyuyd/Download-phim-nh-b-ng-termux/main/dowvideo_v9_1.sh" \
-  -o "$HOME/downloads/dowvideo_v9_1.sh"
-
-chmod +x "$HOME/downloads/dowvideo_v9_1.sh"
-bash -n "$HOME/downloads/dowvideo_v9_1.sh" && \
-bash "$HOME/downloads/dowvideo_v9_1.sh"
+cp -r "$HOME/dowvideo" "$HOME/dowvideo-backup-$(date +%Y%m%d)"
+git -C "$HOME/dowvideo" pull --ff-only
+bash -n "$HOME/dowvideo/dowvideo_v9_1.sh"
+python "$HOME/dowvideo/src/dowvideo/xray.py" --help
 ```
 
-Nên sao lưu bản đang dùng trước khi cập nhật:
-
-```bash
-cp "$HOME/downloads/dowvideo_v9_1.sh" \
-   "$HOME/downloads/dowvideo_v9_1.sh.bak"
-```
+Nếu Git báo có thay đổi cục bộ, đừng dùng `git reset --hard`. Hãy sao lưu thay đổi trước rồi mới đồng bộ.
 
 ## ⌨️ Chạy bằng dòng lệnh (CLI)
 
 Phân tích URL:
 
 ```bash
-bash "$HOME/downloads/dowvideo_v9_1.sh" --url "https://example.com/video"
+bash "$HOME/dowvideo/dowvideo_v9_1.sh" --url "https://example.com/video"
 ```
 
 Tự động phân tích và tải:
 
 ```bash
-bash "$HOME/downloads/dowvideo_v9_1.sh" \
+bash "$HOME/dowvideo/dowvideo_v9_1.sh" \
   --url "https://example.com/video" --auto
 ```
 
 Chỉ chạy mô phỏng, không tải:
 
 ```bash
-bash "$HOME/downloads/dowvideo_v9_1.sh" \
+bash "$HOME/dowvideo/dowvideo_v9_1.sh" \
   --url "https://example.com/video" --auto --dry-run
 ```
 
 Giới hạn tốc độ và số lần thử lại:
 
 ```bash
-bash "$HOME/downloads/dowvideo_v9_1.sh" \
+bash "$HOME/dowvideo/dowvideo_v9_1.sh" \
   --url "https://example.com/video" --auto \
   --rate 2M --retries 8
 ```
@@ -145,7 +137,7 @@ bash "$HOME/downloads/dowvideo_v9_1.sh" \
 Dùng proxy hoặc file cookies hợp lệ do chính bạn cung cấp:
 
 ```bash
-bash "$HOME/downloads/dowvideo_v9_1.sh" \
+bash "$HOME/dowvideo/dowvideo_v9_1.sh" \
   --url "https://example.com/video" --auto \
   --proxy "http://127.0.0.1:8080" \
   --cookies "$HOME/cookies.txt"
@@ -170,7 +162,7 @@ EOF
 Chạy queue:
 
 ```bash
-bash "$HOME/downloads/dowvideo_v9_1.sh" \
+bash "$HOME/dowvideo/dowvideo_v9_1.sh" \
   --queue "$HOME/downloads/queue.tsv"
 ```
 
@@ -197,11 +189,11 @@ EOF
 Chạy:
 
 ```bash
-bash "$HOME/downloads/dowvideo_v9_1.sh" \
+bash "$HOME/dowvideo/dowvideo_v9_1.sh" \
   --queue "$HOME/downloads/queue.json"
 ```
 
-**Lưu ý:** Bản V9.1 trong repository chạy queue tuần tự để bảo toàn cache và tránh xung đột file trên Android. Tham số `--jobs` chưa được bật trong bản phát hành này.
+**Lưu ý:** Bản V9.1 hiện xử lý queue tuần tự để bảo toàn cache trên Android. Không dùng tùy chọn `--jobs` trong bản này.
 
 ## 🧰 Menu chức năng
 
@@ -222,11 +214,29 @@ bash "$HOME/downloads/dowvideo_v9_1.sh" \
 | 13 | Thống kê |
 | 14 | Dọn cache |
 
+## 🧱 Cấu trúc repository
+
+```text
+.
+├── dowvideo_v9_1.sh          # Bash CLI và menu Termux
+├── src/dowvideo/xray.py      # Python X-RAY analyzer
+├── tests/test_xray.py        # Unit tests
+├── docs/ARCHITECTURE.md      # Kiến trúc dự án
+├── .github/workflows/ci.yml  # Kiểm tra tự động
+├── .gitignore
+├── README.md
+└── LICENSE
+```
+
+Bash đảm nhiệm menu và điều phối công cụ Termux; Python đảm nhiệm phân tích HTML có kiểm thử. Java, JavaScript, CSS và C++ chưa được thêm vì hiện chưa có ứng dụng Android, giao diện web hoặc thành phần native tương ứng. Không thêm file giả chỉ để thay đổi thống kê ngôn ngữ GitHub.
+
 ## 📂 Vị trí dữ liệu
 
 | Dữ liệu | Đường dẫn mặc định |
 |---|---|
-| Script | `~/downloads/dowvideo_v9_1.sh` |
+| Repository | `~/dowvideo/` |
+| Script | `~/dowvideo/dowvideo_v9_1.sh` |
+| X-RAY Python | `~/dowvideo/src/dowvideo/xray.py` |
 | Video | `~/storage/downloads` |
 | Cache / báo cáo | `~/.cache/dowvideo` |
 | Lịch sử | `~/.cache/dowvideo/history.tsv` |
@@ -252,7 +262,7 @@ termux-setup-storage
 **Kiểm tra lỗi cú pháp script**
 
 ```bash
-bash -n "$HOME/downloads/dowvideo_v9_1.sh"
+bash -n "$HOME/dowvideo/dowvideo_v9_1.sh"
 ```
 
 **Cập nhật yt-dlp**
