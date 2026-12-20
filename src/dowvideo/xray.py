@@ -73,7 +73,7 @@ def extract_candidates(document: str, base_url: str) -> list[dict[str, str]]:
     seen: set[tuple[str, str]] = set()
     candidates: list[dict[str, str]] = []
     for kind, raw, source in rows:
-        raw = raw.strip().strip(" \t\r\n'\\";,)]}")
+        raw = raw.strip().strip(" \t\r\n'\";,)]}")
         if not raw or raw.startswith(("javascript:", "data:", "#")):
             continue
         url = urljoin(base_url, raw)
