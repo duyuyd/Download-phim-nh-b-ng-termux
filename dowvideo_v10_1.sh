@@ -1,0 +1,135 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# dowvideo V9.1
+# Public/authorized media downloader for Termux.
+# No CAPTCHA, DRM, login, or access-control bypass.
+set -u
+umask 077
+APP='dowvideo V10.1'
+CACHE="${DOWVIDEO_CACHE:-$HOME/.cache/dowvideo}"
+BASE="${DOWVIDEO_BASE:-$HOME/downloads}"
+OUT="${DOWVIDEO_OUT:-$HOME/storage/downloads}"
+CONF="${DOWVIDEO_CONF:-$HOME/.config/dowvideo/config}"
+HISTORY="${DOWVIDEO_HISTORY:-$CACHE/history.tsv}"
+FP_FILE="$CACHE/fingerprints.tsv"
+PLUGIN_DIR="${DOWVIDEO_PLUGINS:-$HOME/.config/dowvideo/plugins.d}"
+MIN_FREE_MB="${DOWVIDEO_MIN_FREE_MB:-100}"
+MIN_DURATION=2 MIN_SIZE=65536 CONCURRENT_FRAGS=${DOWVIDEO_CONCURRENT_FRAGMENTS:-12} MAX_RETRIES=8
+IFRAME_MAX_DEPTH=2 MAX_CANDIDATES_TO_TRY=12
+DRY_RUN=0 NON_INTERACTIVE=0 CLI_URL='' CLI_AUTO=0 CLI_QUEUE='' CLI_JOBS=1 CLI_PROXY='' CLI_COOKIES='' CLI_RATE='' CLI_CLEANUP=0 CLI_STATS=0 LOG_FILE='' CLI_PRESET='best' CLI_AUDIO=0 CLI_TEMPLATE='' CLI_META=0 CLI_JSON=0 CLI_NOTIFY=0 LOG_FORMAT='text' FAILED_Q="$CACHE/failed.tsv"
+PAGE_URL='' INPUT_URL='' UA_IDX=0
+UA_POOL=(
+'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
+'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.36'
+'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36')
+usage(){ cat <<'HELP'
+dowvideo V10.1 - Termux performance edition
+  dowvideo_v9_1.sh                         Menu
+  dowvideo_v9_1.sh --url URL               Phân tích URL
+  dowvideo_v9_1.sh --url URL --auto        Tự phân tích và tải
+  dowvideo_v9_1.sh --queue FILE --jobs 2   Queue TSV/JSON
+  dowvideo_v9_1.sh --url URL --auto --dry-run
+  dowvideo_v9_1.sh --stats | --cleanup
+Options: --proxy URL --cookies FILE --rate 2M --retries N --log FILE
+Queue TSV: URL<TAB>auto|xray<TAB>referer
+Queue JSON: ["url"] hoặc {"items":[{"url":"...","mode":"auto"}]}
+Chỉ tải nội dung công khai hoặc nội dung bạn có quyền truy cập.
+Không vượt CAPTCHA, DRM, đăng nhập hoặc kiểm soát truy cập.
+HELP
+}
+while (($#)); do case "$1" in
+--dry-run) DRY_RUN=1;; --no-menu) NON_INTERACTIVE=1;; --auto) CLI_AUTO=1;; --stats) CLI_STATS=1;; --cleanup) CLI_CLEANUP=1;;
+--url) shift; CLI_URL="${1:-}";; --url=*) CLI_URL="${1#*=}";;
+--queue) shift; CLI_QUEUE="${1:-}";; --queue=*) CLI_QUEUE="${1#*=}";;
+--jobs) shift; CLI_JOBS="${1:-1}";; --jobs=*) CLI_JOBS="${1#*=}";;
+--proxy) shift; CLI_PROXY="${1:-}";; --proxy=*) CLI_PROXY="${1#*=}";;
+--cookies) shift; CLI_COOKIES="${1:-}";; --cookies=*) CLI_COOKIES="${1#*=}";;
+--rate) shift; CLI_RATE="${1:-}";; --rate=*) CLI_RATE="${1#*=}";;
+--retries) shift; MAX_RETRIES="${1:-8}";; --retries=*) MAX_RETRIES="${1#*=}";;
+--log) shift; LOG_FILE="${1:-}";; --log=*) LOG_FILE="${1#*=}";;
+--config) shift; CONF="${1:-}";; --plugin-dir) shift; PLUGIN_DIR="${1:-}";;
+-h|--help) usage; exit 0;; *) echo "Tham số không rõ: $1" >&2; usage; exit 2;; esac; shift; done
+if [ -n "$CLI_URL" ] || [ -n "$CLI_QUEUE" ] || [ "$CLI_STATS" = 1 ] || [ "$CLI_CLEANUP" = 1 ]; then NON_INTERACTIVE=1; fi
+mkdir -p "$CACHE" "$BASE" "$(dirname "$CONF")" "$(dirname "$HISTORY")"
+[ -f "$CONF" ] && . "$CONF"
+[ -n "${DOWVIDEO_OUT:-}" ] && OUT="$DOWVIDEO_OUT"
+[ ! -d "$HOME/storage/downloads" ] && [ -z "${DOWVIDEO_OUT:-}" ] && OUT="$BASE"
+mkdir -p "$OUT" "$CACHE/jobs"
+HTML="$CACHE/page.html" CANDIDATES="$CACHE/candidates.tsv" VERIFIED="$CACHE/verified_url.txt" VERIFIED_REF="$CACHE/verified_referer.txt"
+[ -s "$CACHE/page_url.txt" ] && PAGE_URL="$(head -n1 "$CACHE/page_url.txt")"
+if [ -n "$CLI_PROXY" ]; then export HTTP_PROXY="$CLI_PROXY" HTTPS_PROXY="$CLI_PROXY" http_proxy="$CLI_PROXY" https_proxy="$CLI_PROXY"; fi
+red(){ printf '\033[31m%s\033[0m\n' "$*" >&2; }
+green(){ printf '\033[32m%s\033[0m\n' "$*"; }
+yellow(){ printf '\033[33m%s\033[0m\n' "$*"; }
+blue(){ printf '\033[36m%s\033[0m\n' "$*"; }
+log(){ [ -n "$LOG_FILE" ] && printf '%s %s\n' "$(date -Iseconds 2>/dev/null)" "$*" >> "$LOG_FILE"; return 0; }
+pause(){ [ "$NON_INTERACTIVE" = 1 ] && return; printf '\nNhấn Enter...'; IFS= read -r _; }
+valid_url(){ case "${1:-}" in http://*|https://*) return 0;; *) return 1;; esac; }
+ask_url(){ if [ "$NON_INTERACTIVE" = 1 ] && [ -n "$CLI_URL" ]; then INPUT_URL="$CLI_URL"; else printf 'Dán URL: '; IFS= read -r INPUT_URL; fi; valid_url "$INPUT_URL" || { red 'URL không hợp lệ.'; return 1; }; }
+get_ua(){ local n=${#UA_POOL[@]}; printf '%s' "${UA_POOL[$((UA_IDX%n))]}"; UA_IDX=$((UA_IDX+1)); }
+save_page(){ PAGE_URL="$1"; printf '%s\n' "$1" > "$CACHE/page_url.txt"; }
+record(){ printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds 2>/dev/null)" "${1//$'\t'/ }" "${2//$'\t'/ }" "$3" "${4:-0}" "${5:-0}" >> "$HISTORY"; }
+need_tools(){ local x miss=(); for x in curl python yt-dlp ffmpeg ffprobe; do command -v "$x" >/dev/null 2>&1 || miss+=("$x"); done; if ((${#miss[@]})); then command -v pkg >/dev/null 2>&1 || { red 'Cần Termux pkg.'; return 1; }; pkg install -y curl python ffmpeg yt-dlp coreutils || return 1; fi; }
+check_disk(){ local a; a=$(df -m "$OUT" 2>/dev/null | awk 'NR==2{print $4}'); [ -z "$a" ] || [ "$a" -ge "$MIN_FREE_MB" ] || { red "Còn ${a}MB, cần ${MIN_FREE_MB}MB."; return 1; }; }
+cleanup_cache(){ find "$CACHE/jobs" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null; find "$CACHE" -maxdepth 1 -type f -mtime +7 ! -name history.tsv ! -name fingerprints.tsv -delete 2>/dev/null; green 'Đã dọn cache cũ hơn 7 ngày.'; }
+show_stats(){ [ -s "$HISTORY" ] || { yellow 'Chưa có lịch sử.'; return; }; awk -F '\t' '{n++;b+=$5;if($4=="ok")ok++;else fail++} END{printf "Tổng: %d | Thành công: %d | Khác: %d | Dung lượng: %.2f GB\n",n,ok,fail,b/1073741824}' "$HISTORY"; }
+plugin_names=() plugin_patterns=() plugin_handlers=()
+plugin_register(){ plugin_names+=("$1"); plugin_patterns+=("$2"); plugin_handlers+=("$3"); }
+load_plugins(){ [ -d "$PLUGIN_DIR" ] || return; local f; for f in "$PLUGIN_DIR"/*.sh; do [ -f "$f" ] && . "$f"; done; }
+try_plugins(){ local url="$1" ref="$2" work="$3" i; [ "$DRY_RUN" = 0 ] || return 1; for i in "${!plugin_names[@]}"; do if [[ "$url" =~ ${plugin_patterns[$i]} ]]; then "${plugin_handlers[$i]}" "$url" "$ref" "$work" && return 0; fi; done; return 1; }
+load_plugins
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+_extract(){
+  local analyzer="$SCRIPT_DIR/src/dowvideo/xray.py"
+  if [ ! -f "$analyzer" ]; then
+    red "Thiếu module X-RAY: $analyzer"
+    red "Hãy cài bằng cách clone đầy đủ repository theo README.md."
+    return 1
+  fi
+  python "$analyzer" "$1" "$2" "$3"
+}
+analyze_url(){ local page="$1"; save_page "$page"; echo '[1/3] Tải HTML công khai'; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$HTML" || return 1; echo '[2/3] Trích xuất'; _extract "$HTML" "$page" "$CANDIDATES" || return 1; echo '[3/3] Hoàn tất: '"$CANDIDATES"; }
+probe(){ local url="$1" ref="$2" kind="$3" body="$CACHE/probe.body" hdr="$CACHE/probe.hdr" code ctype; : > "$body"; : > "$hdr"; if [[ "$kind" == HLS || "$kind" == DASH ]]; then code=$(curl -LsS --compressed --max-time 20 --range 0-65535 -A "$(get_ua)" -e "$ref" -D "$hdr" -o "$body" -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; else code=$(curl -ILsS --max-time 15 -A "$(get_ua)" -e "$ref" -D "$hdr" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; fi; ctype=$(grep -i '^content-type:' "$hdr" | tail -1 | tr -d '\r'); echo "HTTP $code ${ctype:-}"; if head -c 8192 "$body" | grep -q '^#EXTM3U'; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if grep -Eqi '<MPD([ >])' "$body"; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if [[ "$code" == 2* ]] && [[ "$ctype" =~ (video/|octet-stream) ]]; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; return 1; }
+verify_candidate(){ [ -s "$CANDIDATES" ] || { red 'Chạy mục 1 trước.'; return 1; }; awk -F '\t' '{printf "%2d. %-24s %-7s %s\n",NR,$1,$2,$4}' "$CANDIDATES"; printf 'Chọn số: '; read -r n; [[ "$n" =~ ^[0-9]+$ ]] || return 1; IFS=$'\t' read -r status kind where url < <(sed -n "${n}p" "$CANDIDATES"); [[ "$status" == PLACEHOLDER* ]] && { red 'Placeholder.'; return 1; }; probe "$url" "${PAGE_URL:-}" "$kind"; }
+fingerprint(){ local f="$1" s h t; s=$(wc -c < "$f"|tr -d ' '); h=$(head -c 1048576 "$f"|sha256sum|awk '{print $1}'); t=$(tail -c 1048576 "$f"|sha256sum|awk '{print $1}'); printf '%s:%s:%s' "$s" "$h" "$t"; }
+validate_file(){ local f="$1" s d v; [ -s "$f" ] || return 1; s=$(wc -c < "$f"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" 2>/dev/null|head -1); v=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null|head -1); [ -n "$v" ] && [ -n "$d" ] && [ "$s" -ge "$MIN_SIZE" ] && awk -v d="$d" -v m="$MIN_DURATION" 'BEGIN{exit !(d>=m)}'; }
+unique_dest(){ local stem="$1" ext="$2" n=0 p; while :; do p="$OUT/$stem${n:+_$n}.$ext"; [ -e "$p" ] || { printf '%s' "$p"; return; }; n=$((n+1)); done; }
+move_valid(){ local work="$1" src="$2" f dest fp; while IFS= read -r -d '' f; do if validate_file "$f"; then fp=$(fingerprint "$f"); if grep -Fq "$fp" "$FP_FILE" 2>/dev/null; then yellow 'Fingerprint đã từng xuất hiện; vẫn giữ bản tải mới để tránh xóa nhầm.'; fi; dest=$(unique_dest "$(basename "${f%.*}")" "${f##*.}"); mv "$f" "$dest" || return 1; printf '%s\t%s\n' "$fp" "$dest" >> "$FP_FILE"; local s d; s=$(wc -c < "$dest"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$dest" 2>/dev/null|head -1); record "$src" "$dest" ok "$s" "$d"; green "Đã lưu video hợp lệ: $dest"; return 0; fi; yellow "Loại tệp không hợp lệ: $(basename "$f")"; rm -f "$f"; done < <(find "$work" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.ts' \) -print0); return 1; }
+ytdlp_download(){ local url="$1" ref="$2" key work rc try=1; key=$(printf '%s' "$url"|sha256sum|awk '{print substr($1,1,16)}'); work="$CACHE/jobs/$key"; mkdir -p "$work"; [ "$DRY_RUN" = 1 ] && { echo "[DRY-RUN] yt-dlp $url"; return 0; }; check_disk || return 1; local -a a; a=(--no-warnings --no-playlist --continue --retries "$MAX_RETRIES" --fragment-retries "$MAX_RETRIES" --retry-sleep 2 --socket-timeout 30 --concurrent-fragments "$CONCURRENT_FRAGS" -f 'bv*+ba/b' --merge-output-format mp4 -o "$work/%(title).150B [%(id)s].%(ext)s"); [ -n "$ref" ] && a+=(--referer "$ref"); [ -n "$CLI_COOKIES" ] && [ -f "$CLI_COOKIES" ] && a+=(--cookies "$CLI_COOKIES"); [ -n "$CLI_RATE" ] && a+=(--limit-rate "$CLI_RATE"); while [ "$try" -le 3 ]; do yt-dlp "${a[@]}" "$url"; rc=$?; move_valid "$work" "$url" && return 0; [ "$rc" -eq 0 ] && return 1; [ "$try" -lt 3 ] && sleep $((try*2)); try=$((try+1)); done; return 1; }
+ffmpeg_download(){ local url="$1" ref="$2" work="$CACHE/ffmpeg_$$" f; [ "$DRY_RUN" = 1 ] && { echo "[DRY-RUN] ffmpeg $url"; return 0; }; check_disk || return 1; mkdir -p "$work"; f="$work/output.mkv"; local h; printf -v h 'User-Agent: %s\r\nReferer: %s\r\n' "$(get_ua)" "$ref"; ffmpeg -hide_banner -nostdin -y -headers "$h" -i "$url" -map 0:v:0 -map '0:a?' -c copy "$f" || { rm -rf "$work"; return 1; }; move_valid "$work" "$url"; local rc=$?; rm -rf "$work"; return "$rc"; }
+auto_scan(){ local page="$1" cand="$CACHE/auto.tsv" extra="$CACHE/extra.tsv" status kind where url depth=0; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$CACHE/auto.html" || return 1; _extract "$CACHE/auto.html" "$page" "$cand" >/dev/null || return 1; while [ "$depth" -lt "$IFRAME_MAX_DEPTH" ]; do depth=$((depth+1)); while IFS=$'\t' read -r status kind where url; do [[ "$kind" == IFRAME || "$kind" == PLAYER ]] || continue; curl -fLsS --max-time 15 -A "$(get_ua)" -e "$page" "$url" -o "$CACHE/nested.html" 2>/dev/null || continue; _extract "$CACHE/nested.html" "$url" "$extra" >/dev/null 2>&1 || true; [ -s "$extra" ] && cat "$extra" >> "$cand"; done < "$cand"; done; awk -F '\t' '!seen[$4]++' "$cand" > "$CACHE/auto.unique"; mv "$CACHE/auto.unique" "$cand"; local count=0; while IFS=$'\t' read -r status kind where url; do [[ "$status" == PLACEHOLDER* ]] && continue; count=$((count+1)); [ "$count" -le "$MAX_CANDIDATES_TO_TRY" ] || break; case "$kind" in HLS|DASH|MEDIA) if probe "$url" "$page" "$kind"; then ytdlp_download "$url" "$page" && return 0; [[ "$kind" == HLS || "$kind" == DASH ]] && ffmpeg_download "$url" "$page" && return 0; fi;; IFRAME|PLAYER|LINK) ytdlp_download "$url" "$page" && return 0;; esac; done < "$cand"; return 1; }
+auto_download(){ local page="$1"; save_page "$page"; if [ "$DRY_RUN" = 1 ]; then analyze_url "$page"; return $?; fi; local work="$CACHE/plugin_$$"; mkdir -p "$work"; try_plugins "$page" "$page" "$work" && move_valid "$work" "$page" && return 0; ytdlp_download "$page" "$page" && return 0; auto_scan "$page"; }
+download_direct(){ need_tools || return; ask_url || return; auto_download "$INPUT_URL"; }
+hls_download(){ need_tools || return; local u ref name; [ -s "$VERIFIED" ] || { ask_url || return; probe "$INPUT_URL" "${PAGE_URL:-}" AUTO || return 1; }; u=$(head -1 "$VERIFIED"); ref=''; [ -s "$VERIFIED_REF" ] && ref=$(head -1 "$VERIFIED_REF"); printf 'Tên file: '; read -r name; [ -n "$name" ] || name="media_$(date +%Y%m%d_%H%M%S)"; DRY_RUN=0; ffmpeg_download "$u" "$ref"; }
+show_formats(){ need_tools || return; ask_url || return; yt-dlp -F "$INPUT_URL"; }
+http_diag(){ ask_url || return; curl -ILsS --max-time 20 -A "$(get_ua)" "$INPUT_URL" | grep -Ei 'HTTP/|content-type:|content-length:|accept-ranges:|location:'|tail -12; }
+check_tools(){ local x; for x in curl python yt-dlp ffmpeg ffprobe aria2c chromium N_m3u8DL-RE; do command -v "$x" >/dev/null 2>&1 && green "$x: OK" || yellow "$x: chưa cài"; done; }
+update_tools(){ pkg update -y && pkg upgrade -y && pkg install -y curl python ffmpeg yt-dlp; }
+show_report(){ [ -s "$CANDIDATES" ] && cat "$CANDIDATES" || yellow 'Chưa có báo cáo.'; }
+show_history(){ [ -s "$HISTORY" ] && tail -n30 "$HISTORY" || yellow 'Chưa có lịch sử.'; }
+parse_queue(){ local f="$1" out="$2"; : > "$out"; if [[ "$f" == *.json ]]; then python - "$f" > "$out" <<'PY'
+import json,sys
+x=json.load(open(sys.argv[1],encoding='utf8')); x=x.get('items',x) if isinstance(x,dict) else x
+for v in x:
+ if isinstance(v,str): print(v+'\tauto\t'+v)
+ elif isinstance(v,dict) and v.get('url'): print(v['url']+'\t'+v.get('mode','auto')+'\t'+v.get('referer',v['url']))
+PY
+else while IFS=$'\t' read -r u m r; do case "$u" in ''|'#'*) continue;; esac; valid_url "$u" && printf '%s\t%s\t%s\n' "$u" "${m:-auto}" "${r:-$u}" >> "$out"; done < "$f"; fi; }
+queue_run(){ local q="$1"; [ -f "$q" ] || { red 'Không tìm thấy queue.'; return 1; }; parse_queue "$q" "$CACHE/queue.tsv" || return 1; local u m r ok=0 fail=0; while IFS=$'\t' read -r u m r; do if [ "$m" = xray ]; then analyze_url "$u" && ok=$((ok+1)) || fail=$((fail+1)); else auto_download "$u" && ok=$((ok+1)) || fail=$((fail+1)); fi; done < "$CACHE/queue.tsv"; echo "Queue: $ok thành công, $fail thất bại."; [ "$fail" -eq 0 ]; }
+if [ "$NON_INTERACTIVE" = 1 ]; then [ "$CLI_STATS" = 1 ] && { show_stats; exit; }; [ "$CLI_CLEANUP" = 1 ] && { cleanup_cache; exit; }; need_tools || exit 1; [ -n "$CLI_QUEUE" ] && { queue_run "$CLI_QUEUE"; exit $?; }; [ -n "$CLI_URL" ] || { usage; exit 2; }; valid_url "$CLI_URL" || exit 2; if [ "$CLI_AUTO" = 1 ]; then auto_download "$CLI_URL"; else analyze_url "$CLI_URL"; fi; exit $?; fi
+while true; do clear 2>/dev/null || true; printf '%s\n' '====================================' "$APP" '===================================='; printf 'Lưu tại: %s\n\n' "$OUT"; printf '%s\n' '1. X-RAY: phân tích HTML / iframe / media' '2. Xác minh URL ứng viên' '3. AUTO: dán link trang/video để tự tải' '4. Tải HLS/DASH đã xác minh bằng FFmpeg' '5. Xem định dạng yt-dlp' '6. Kiểm tra công cụ' '7. Cập nhật Termux và yt-dlp' '8. Xem báo cáo URL' '9. Kiểm tra công cụ nâng cao' '10. Chẩn đoán HTTP' '11. Queue TSV/JSON' '12. Xem lịch sử' '13. Thống kê' '14. Dọn cache' '0. Thoát'; printf '\nChọn [0-14]: '; read -r choice; case "$choice" in
+1) analyze_page(){ ask_url && analyze_url "$INPUT_URL"; }; analyze_page; pause;;
+2) verify_candidate; pause;;
+3) download_direct; pause;;
+4) hls_download; pause;;
+5) show_formats; pause;;
+6) need_tools; check_tools; pause;;
+7) update_tools; pause;;
+8) show_report; pause;;
+9) check_tools; pause;;
+10) http_diag; pause;;
+11) printf 'Queue file: '; read -r q; queue_run "$q"; pause;;
+12) show_history; pause;;
+13) show_stats; pause;;
+14) cleanup_cache; pause;;
+0) exit 0;; *) red 'Lựa chọn không hợp lệ'; sleep 1;; esac
+done
