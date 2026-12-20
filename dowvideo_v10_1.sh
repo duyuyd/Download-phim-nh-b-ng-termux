@@ -16,7 +16,7 @@ MIN_FREE_MB="${DOWVIDEO_MIN_FREE_MB:-100}"
 MIN_DURATION=2 MIN_SIZE=65536 CONCURRENT_FRAGS=${DOWVIDEO_CONCURRENT_FRAGMENTS:-12} MAX_RETRIES=8
 IFRAME_MAX_DEPTH=2 MAX_CANDIDATES_TO_TRY=12
 DRY_RUN=0 NON_INTERACTIVE=0 CLI_URL='' CLI_AUTO=0 CLI_QUEUE='' CLI_JOBS=1 CLI_PROXY='' CLI_COOKIES='' CLI_RATE='' CLI_CLEANUP=0 CLI_STATS=0 LOG_FILE='' CLI_PRESET='best' CLI_AUDIO=0 CLI_TEMPLATE='' CLI_META=0 CLI_JSON=0 CLI_NOTIFY=0 LOG_FORMAT='text' FAILED_Q="$CACHE/failed.tsv"
-PAGE_URL='' INPUT_URL='' UA_IDX=0
+PAGE_URL='' INPUT_URL='' UA_IDX=0 SUBCMD=''
 UA_POOL=(
 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.36'
@@ -36,6 +36,7 @@ Chỉ tải nội dung công khai hoặc nội dung bạn có quyền truy cập
 Không vượt CAPTCHA, DRM, đăng nhập hoặc kiểm soát truy cập.
 HELP
 }
+if [ "$#" -gt 0 ]; then case "$1" in inspect|fetch|batch|doctor|validate-all|retry-failed|url-type|stats|cleanup) SUBCMD="$1"; shift;; esac; fi
 while (($#)); do case "$1" in
 --dry-run) DRY_RUN=1;; --no-menu) NON_INTERACTIVE=1;; --auto) CLI_AUTO=1;; --stats) CLI_STATS=1;; --cleanup) CLI_CLEANUP=1;;
 --url) shift; CLI_URL="${1:-}";; --url=*) CLI_URL="${1#*=}";;
@@ -46,14 +47,22 @@ while (($#)); do case "$1" in
 --rate) shift; CLI_RATE="${1:-}";; --rate=*) CLI_RATE="${1#*=}";;
 --retries) shift; MAX_RETRIES="${1:-8}";; --retries=*) MAX_RETRIES="${1#*=}";;
 --log) shift; LOG_FILE="${1:-}";; --log=*) LOG_FILE="${1#*=}";;
+--preset) shift; CLI_PRESET="${1:-best}";; --audio-only) CLI_AUDIO=1; CLI_PRESET='audio';;
+--template) shift; CLI_TEMPLATE="${1:-}";; --meta) CLI_META=1;; --json) CLI_JSON=1;; --notify) CLI_NOTIFY=1;;
+--log-format) shift; LOG_FORMAT="${1:-text}";;
 --config) shift; CONF="${1:-}";; --plugin-dir) shift; PLUGIN_DIR="${1:-}";;
--h|--help) usage; exit 0;; *) echo "Tham số không rõ: $1" >&2; usage; exit 2;; esac; shift; done
-if [ -n "$CLI_URL" ] || [ -n "$CLI_QUEUE" ] || [ "$CLI_STATS" = 1 ] || [ "$CLI_CLEANUP" = 1 ]; then NON_INTERACTIVE=1; fi
+-h|--help) usage; exit 0;; *) if [ -n "$SUBCMD" ]; then case "$SUBCMD" in batch) CLI_QUEUE="$1";; *) CLI_URL="$1";; esac; SUBCMD_DONE=1; else echo "Tham số không rõ: $1" >&2; usage; exit 2; fi;; esac; shift; done
+if [ -n "$SUBCMD" ] || [ -n "$CLI_URL" ] || [ -n "$CLI_QUEUE" ] || [ "$CLI_STATS" = 1 ] || [ "$CLI_CLEANUP" = 1 ]; then NON_INTERACTIVE=1; fi
+case "$LOG_FORMAT" in text|json) ;; *) echo 'log-format must be text or json' >&2; exit 2;; esac
+case "$CLI_PRESET" in best|1080p|720p|480p|worst|audio) ;; *) echo 'Invalid preset' >&2; exit 2;; esac
+case "$CONCURRENT_FRAGS" in ''|*[!0-9]*) CONCURRENT_FRAGS=12;; esac
+[ "$CONCURRENT_FRAGS" -lt 4 ] && CONCURRENT_FRAGS=4
+[ "$CONCURRENT_FRAGS" -gt 16 ] && CONCURRENT_FRAGS=16
 mkdir -p "$CACHE" "$BASE" "$(dirname "$CONF")" "$(dirname "$HISTORY")"
 [ -f "$CONF" ] && . "$CONF"
 [ -n "${DOWVIDEO_OUT:-}" ] && OUT="$DOWVIDEO_OUT"
 [ ! -d "$HOME/storage/downloads" ] && [ -z "${DOWVIDEO_OUT:-}" ] && OUT="$BASE"
-mkdir -p "$OUT" "$CACHE/jobs"
+mkdir -p "$OUT" "$CACHE/jobs" "$(dirname "$FAILED_Q")"
 HTML="$CACHE/page.html" CANDIDATES="$CACHE/candidates.tsv" VERIFIED="$CACHE/verified_url.txt" VERIFIED_REF="$CACHE/verified_referer.txt"
 [ -s "$CACHE/page_url.txt" ] && PAGE_URL="$(head -n1 "$CACHE/page_url.txt")"
 if [ -n "$CLI_PROXY" ]; then export HTTP_PROXY="$CLI_PROXY" HTTPS_PROXY="$CLI_PROXY" http_proxy="$CLI_PROXY" https_proxy="$CLI_PROXY"; fi
