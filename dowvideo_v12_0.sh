@@ -69,7 +69,31 @@ while (($#)); do case "$1" in
 --template) shift; CLI_TEMPLATE="${1:-}";; --meta) CLI_META=1;; --json) CLI_JSON=1;; --notify) CLI_NOTIFY=1;;
 --log-format) shift; LOG_FORMAT="${1:-text}";;
 --config) shift; CONF="${1:-}";; --plugin-dir) shift; PLUGIN_DIR="${1:-}";;
--h|--help) usage; exit 0;; *) if [ -n "$SUBCMD" ]; then case "$SUBCMD" in batch) CLI_QUEUE="$1";; *) CLI_URL="$1";; esac; SUBCMD_DONE=1; else echo "Tham số không rõ: $1" >&2; usage; exit 2; fi;; esac; shift; done
+-h|--help) usage; exit 0;; *) run_wizard(){
+  local v tmp
+  printf 'Output folder [%s]: ' "$OUT"; IFS= read -r v; [ -n "$v" ] && OUT="$v"
+  printf 'HLS fragments 4..16 [%s]: ' "$CONCURRENT_FRAGS"; IFS= read -r v
+  if [[ "$v" =~ ^[0-9]+$ ]]; then [ "$v" -lt 4 ] && v=4; [ "$v" -gt 16 ] && v=16; CONCURRENT_FRAGS="$v"; fi
+  printf 'Minimum free MB [%s]: ' "$MIN_FREE_MB"; IFS= read -r v; [[ "$v" =~ ^[0-9]+$ ]] && MIN_FREE_MB="$v"
+  printf 'Preset [best/1080p/720p/480p/worst/audio] [%s]: ' "$CLI_PRESET"; IFS= read -r v
+  case "$v" in best|1080p|720p|480p|worst|audio) CLI_PRESET="$v";; esac
+  mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
+  { printf '# dowvideo V12.0.0 config\n'; printf 'DOWVIDEO_OUT=%q\n' "$OUT"; printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\n' "$CONCURRENT_FRAGS"; printf 'DOWVIDEO_MIN_FREE_MB=%q\n' "$MIN_FREE_MB"; printf 'DOWVIDEO_DEFAULT_PRESET=%q\n' "$CLI_PRESET"; printf 'DOWVIDEO_META=%q\n' "$CLI_META"; printf 'DOWVIDEO_NOTIFY=%q\n' "$CLI_NOTIFY"; } > "$tmp"
+  chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu cấu hình: $CONF"
+}
+self_test(){
+  local fail=0 tmp
+  for x in bash python curl; do command -v "$x" >/dev/null 2>&1 && green "[OK] $x" || { red "[FAIL] $x"; fail=1; }; done
+  tmp="$CACHE/selftest.$$"; mkdir -p "$tmp"
+  printf '%s\n' '<video src="https://cdn.example.test/v.mp4"></video>' > "$tmp/test.html"
+  _extract "$tmp/test.html" "https://example.test/watch" "$tmp/out.tsv" >/dev/null 2>&1 && grep -q 'v.mp4' "$tmp/out.tsv" && green '[OK] X-RAY' || { red '[FAIL] X-RAY'; fail=1; }
+  printf abc > "$tmp/bad.mp4"
+  if command -v ffprobe >/dev/null 2>&1; then validate_file "$tmp/bad.mp4" && { red '[FAIL] validator accepted junk'; fail=1; } || green '[OK] validator rejects junk'; else yellow '[SKIP] ffprobe unavailable'; fi
+  rm -rf "$tmp"
+  [ "$fail" -eq 0 ] && green 'SELF-TEST PASS' || red 'SELF-TEST FAIL'
+  return "$fail"
+}
+if [ -n "$SUBCMD" ]; then case "$SUBCMD" in batch) CLI_QUEUE="$1";; *) CLI_URL="$1";; esac; SUBCMD_DONE=1; else echo "Tham số không rõ: $1" >&2; usage; exit 2; fi;; esac; shift; done
 if [ -n "$SUBCMD" ] || [ -n "$CLI_URL" ] || [ -n "$CLI_QUEUE" ] || [ "$CLI_STATS" = 1 ] || [ "$CLI_CLEANUP" = 1 ]; then NON_INTERACTIVE=1; fi
 case "$LOG_FORMAT" in text|json) ;; *) echo 'log-format must be text or json' >&2; exit 2;; esac
 case "$CLI_PRESET" in best|1080p|720p|480p|worst|audio) ;; *) echo 'Invalid preset' >&2; exit 2;; esac
