@@ -31,6 +31,47 @@
 - **Queue:** Hỗ trợ danh sách TSV hoặc JSON; xử lý tuần tự để giảm xung đột trên Android.
 - **Lịch sử và báo cáo:** Lưu kết quả trong cache riêng của Termux.
 
+## DowVideo V12.0.0 — Mobile dashboard release
+
+V12.0.0 is the current release candidate built from the stable V10.1 downloader core. It adds a redesigned Termux dashboard, live storage/download status, grouped actions, a setup wizard, configuration viewer, self-test, and audio/video validation. The V10.1 script remains available and unchanged.
+
+### Install on Android / Termux
+
+Open Termux and run these commands:
+
+```bash
+termux-setup-storage
+pkg update -y && pkg upgrade -y
+pkg install -y git bash curl python ffmpeg yt-dlp coreutils
+cd "$HOME"
+git clone --depth 1 --branch release/dowvideo-v12.0.0 https://github.com/duyuyd/Download-phim-nh-b-ng-termux.git dowvideo-v12
+cd "$HOME/dowvideo-v12"
+bash -n dowvideo_v12_0.sh
+bash dowvideo_v12_0.sh self-test
+bash dowvideo_v12_0.sh
+```
+
+Downloaded files are saved to `~/storage/downloads` after Termux storage permission is granted. If that location is not available, the program falls back to `~/downloads`.
+
+### Update V12
+
+Back up any local repository edits first. Then run:
+
+```bash
+git -C "$HOME/dowvideo-v12" pull --ff-only
+bash "$HOME/dowvideo-v12/dowvideo_v12_0.sh" --version
+bash "$HOME/dowvideo-v12/dowvideo_v12_0.sh" self-test
+```
+
+### Main menu
+
+- **Analyze:** X-RAY, candidate verification, HTTP diagnostics, URL type.
+- **Download:** AUTO, verified HLS/DASH, yt-dlp format browser, sequential queue.
+- **Library:** candidate report, download history, statistics, cache cleanup, file validation, retry failures.
+- **System:** dependency check, Termux package update, doctor, quality preset, audio-only, metadata, Android notification, setup wizard, self-test, configuration viewer.
+
+Queue processing remains sequential to avoid cache and output-name collisions on Android. Download performance depends on the source host, network, storage, and device. The program only handles public or authorized media and does not bypass CAPTCHA, DRM, login, or access controls.
+
 ## 📱 Cài đặt trên Android / Termux
 
 ### 1. Chuẩn bị Termux
@@ -260,7 +301,8 @@ bash "$HOME/dowvideo/dowvideo_v10_1.sh" \
 ```text
 .
 ├── dowvideo_v9_1.sh           # Bản cũ để tương thích
-├── dowvideo_v10_1.sh          # Bản hiện tại - Bash CLI và menu Termux
+├── dowvideo_v10_1.sh          # Bản ổn định V10.1
+├── dowvideo_v12_0.sh          # Dashboard V12.0.0
 ├── src/dowvideo/xray.py      # Python X-RAY analyzer
 ├── tests/test_xray.py        # Unit tests
 ├── docs/ARCHITECTURE.md      # Kiến trúc dự án
@@ -277,7 +319,7 @@ Bash đảm nhiệm menu và điều phối công cụ Termux; Python đảm nhi
 | Dữ liệu | Đường dẫn mặc định |
 |---|---|
 | Repository | `~/dowvideo/` |
-| Script | `~/dowvideo/dowvideo_v10_1.sh` |
+| Script | `~/dowvideo-v12/dowvideo_v12_0.sh` (V12) / `~/dowvideo/dowvideo_v10_1.sh` (V10.1) |
 | X-RAY Python | `~/dowvideo/src/dowvideo/xray.py` |
 | Video | `~/storage/downloads` |
 | Cache / báo cáo | `~/.cache/dowvideo` |
