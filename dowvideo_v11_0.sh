@@ -69,6 +69,7 @@ while (($#)); do case "$1" in
 --template) shift; CLI_TEMPLATE="${1:-}";; --meta) CLI_META=1; META_SET=1;; --json) CLI_JSON=1;; --notify) CLI_NOTIFY=1; NOTIFY_SET=1;;
 --log-format) shift; LOG_FORMAT="${1:-text}";;
 --config) shift; CONF="${1:-}";; --plugin-dir) shift; PLUGIN_DIR="${1:-}";;
+--version) echo "$APP"; exit 0;;
 -h|--help) usage; exit 0;; *) validate_all(){
   need_tools || return 1
   local f n=0 ok=0 bad=0 old_audio="$CLI_AUDIO" old_preset="$CLI_PRESET"
