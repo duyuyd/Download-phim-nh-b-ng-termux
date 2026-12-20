@@ -321,46 +321,53 @@ disk_free_mb(){
 color_enabled(){ [ "$NO_COLOR" != 1 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; }
 paint(){ local c="$1"; shift; if color_enabled; then printf '\033[%sm%s\033[0m' "$c" "$*"; else printf '%s' "$*"; fi; }
 term_width(){
-  local w
-  w="$(tput cols 2>/dev/null || true)"
+  local dims w
+  dims="$(stty size 2>/dev/null || true)"
+  w="${dims##* }"
+  case "$w" in ''|*[!0-9]*) w="$(tput cols 2>/dev/null || true)";; esac
   case "$w" in ''|*[!0-9]*) w=40;; esac
-  [ "$w" -gt 68 ] && w=68
+  # Conservative cap: many Android terminal windows report more columns than
+  # the visible font can actually display. A 44-column layout avoids wrapping.
+  [ "$w" -gt 44 ] && w=44
   [ "$w" -lt 32 ] && w=32
   TERM_WIDTH="$w"
 }
-rule(){ printf '%*s\n' "$TERM_WIDTH" '' | tr ' ' '─'; }
-heading(){ printf '\n'; paint '1;38;5;45' "◆ $1"; printf '\n'; }
+rule(){ printf '%*s\n' "$TERM_WIDTH" '' | tr ' ' '='; }
+heading(){ printf '\n'; paint '1;38;5;45' "== $1 =="; printf '\n'; }
 menu_item(){ printf '  '; paint '1;38;5;220' "$(printf '%02d' "$1")"; printf '  %s\n' "$2"; }
 menu_stats(){
   local free n=0 ok=0 fail=0 bytes=0 failed=0
   free="$(disk_free_mb)"
   if [ -s "$HISTORY" ]; then read -r n ok fail bytes < <(awk -F '\t' '{n++;b+=$5;if($4=="ok")o++;else f++}END{printf "%d %d %d %.2f",n+0,o+0,f+0,b/1073741824}' "$HISTORY"); fi
   [ -f "$FAILED_Q" ] && failed="$(wc -l < "$FAILED_Q" | tr -d ' ')"
-  printf '  '; paint '38;5;45' '●'; printf '  '; paint '1' 'SYSTEM STATUS'; printf '\n'
-  printf '  Storage       %s MB free\n' "$free"
-  printf '  Downloads     %s total  ·  ' "$n"; paint '38;5;82' "OK $ok"; printf '  ·  '; paint '38;5;203' "ERR $fail"; printf '\n'
-  printf '  Failed queue  %s  ·  HLS %s fragments\n' "$failed" "$CONCURRENT_FRAGS"
-  printf '  Preset        %s  ·  Audio %s  ·  Metadata %s\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META"
-  printf '  Save to       %s\n' "$OUT"
-  printf '  Downloaded    %s GB\n' "$bytes"
+  printf '  '; paint '38;5;45' '[*]'; printf '  '; paint '1' 'SYSTEM STATUS'; printf '\n'
+  printf '  Storage: %s MB free\n' "$free"
+  printf '  Downloads: %s  OK:%s  ERR:%s\n' "$n" "$ok" "$fail"
+  printf '  Failed: %s  HLS fragments: %s\n' "$failed" "$CONCURRENT_FRAGS"
+  printf '  Preset: %s  Audio:%s  Meta:%s\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META"
+  local short_out="$OUT"
+  short_out="${short_out/#$HOME/~}"
+  [ "${#short_out}" -gt 28 ] && short_out="...${short_out: -25}"
+  printf '  Save: %s\n' "$short_out"
+  printf '  Downloaded: %s GB\n' "$bytes"
 }
 render_menu(){
   term_width
   if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then printf '\033[H\033[2J'; fi
   printf '\n'; rule; printf '\n'
-  paint '1;38;5;45' '                 D O W V I D E O'; printf '\n'
-  paint '38;5;244' '                 V12.0.0  /  TERMUX'; printf '\n\n'
+  paint '1;38;5;45' '       D O W V I D E O'; printf '\n'
+  paint '38;5;244' '          V12.0.0 / TERMUX'; printf '\n\n'
   menu_stats; rule
-  heading '01  ANALYZE'
+  heading '01 ANALYZE'
   menu_item 1 'X-RAY page scanner'; menu_item 2 'Verify media candidate'; menu_item 10 'HTTP diagnostics'; menu_item 18 'URL type detector'
-  heading '02  DOWNLOAD'
-  menu_item 3 'Smart AUTO download'; menu_item 4 'Verified HLS / DASH'; menu_item 5 'Format browser'; menu_item 11 'Batch queue · sequential'
-  heading '03  LIBRARY & MAINTENANCE'
+  heading '02 DOWNLOAD'
+  menu_item 3 'Smart AUTO download'; menu_item 4 'Verified HLS / DASH'; menu_item 5 'Format browser'; menu_item 11 'Batch queue (sequential)'
+  heading '03 LIBRARY & MAINTENANCE'
   menu_item 8 'Candidate report'; menu_item 12 'Download history'; menu_item 13 'Statistics'; menu_item 14 'Clean temporary cache'; menu_item 16 'Validate downloaded files'; menu_item 17 'Retry failed URLs'
-  heading '04  SYSTEM & PREFERENCES'
+  heading '04 SYSTEM & PREFERENCES'
   menu_item 6 'Check dependencies'; menu_item 7 'Update Termux packages'; menu_item 15 'System doctor'; menu_item 19 'Quality preset'; menu_item 20 'Audio-only mode'; menu_item 21 'Metadata sidecar'; menu_item 22 'Android notifications'; menu_item 23 'Setup wizard'; menu_item 24 'Self-test'; menu_item 25 'View configuration'
   rule; printf '  '; paint '1;38;5;82' '00'; printf '  Exit\n'; rule
-  printf '\n  '; paint '1;38;5;45' 'SELECT'; printf '  [00-25]  › '
+  printf '\n  '; paint '1;38;5;45' 'SELECT'; printf '  [00-25] > '
 }
 run_wizard(){
   local v tmp
