@@ -23,14 +23,15 @@ jobs:
           bash -n dowvideo_v9_1.sh
           bash -n dowvideo_v10_1.sh
           bash -n dowvideo_v11_0.sh
-      - name: V11 CLI smoke tests
+          bash tests/test_v12_smoke.sh
+      - name: V12 CLI smoke tests
         run: |
           bash dowvideo_v11_0.sh --help
           bash dowvideo_v11_0.sh --version
           test "$(bash dowvideo_v11_0.sh url-type https://cdn.example/video.m3u8)" = "HLS"
           test "$(bash dowvideo_v11_0.sh url-type https://cdn.example/video.mpd)" = "DASH"
           bash dowvideo_v11_0.sh self-test
-      - name: V11 interactive menu smoke test
+      - name: V12 interactive menu smoke test
         shell: bash
         run: |
           set -euo pipefail
