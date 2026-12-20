@@ -1,4 +1,4 @@
-# 🎬 dowvideo V10.1 — Universal Video Downloader for Termux
+# 🎬 dowvideo V12.0 — Universal Video Downloader for Termux
 
 <p align="center">
   <b>Tự động phân tích URL · X-RAY · HLS/DASH · yt-dlp · FFmpeg</b><br>
