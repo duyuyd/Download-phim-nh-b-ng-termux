@@ -1,0 +1,291 @@
+# 🎬 dowvideo V9.1 — Universal Video Downloader for Termux
+
+<p align="center">
+  <b>Tự động phân tích URL · X-RAY · HLS/DASH · yt-dlp · FFmpeg</b><br>
+  Dành cho Android + Termux
+</p>
+
+<p align="center">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Android%20%7C%20Termux-green">
+  <img alt="Shell" src="https://img.shields.io/badge/shell-Bash-121011?logo=gnubash">
+  <img alt="Version" src="https://img.shields.io/badge/version-9.1-blue">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-informational">
+</p>
+
+> **Phạm vi sử dụng:** Chỉ tải video/media công khai hoặc nội dung bạn có quyền truy cập. Công cụ không vượt CAPTCHA, DRM, đăng nhập hoặc cơ chế kiểm soát truy cập. Không có trình tải nào bảo đảm hoạt động với mọi website.
+
+## ✨ Tính năng
+
+- **AUTO URL:** Dán URL trang hoặc URL media; thử yt-dlp trước, sau đó phân tích nguồn công khai.
+- **X-RAY:** Phân tích HTML, thẻ video/source, iframe, script và URL media được nhúng tĩnh.
+- **HLS/DASH:** Nhận diện playlist HLS (`.m3u8`) và manifest DASH (`.mpd`), kiểm tra nội dung trước khi tải.
+- **Kiểm định đầu ra:** Dùng FFprobe kiểm tra video stream, dung lượng và thời lượng để loại tệp rỗng/placeholder.
+- **Tiếp tục và thử lại:** yt-dlp hỗ trợ resume, fragment retry và tải nhiều phân đoạn.
+- **Proxy / cookies / rate limit:** Có thể truyền tùy chọn từ dòng lệnh khi bạn có quyền sử dụng.
+- **Queue:** Hỗ trợ danh sách TSV hoặc JSON.
+- **Lịch sử và báo cáo:** Lưu kết quả trong cache riêng của Termux.
+
+## 📱 Cài đặt trên Android / Termux
+
+### 1. Chuẩn bị Termux
+
+Cài Termux từ nguồn đáng tin cậy. Mở Termux và chạy:
+
+```bash
+termux-setup-storage
+pkg update -y && pkg upgrade -y
+pkg install -y bash curl python ffmpeg yt-dlp coreutils
+```
+
+Kiểm tra các công cụ:
+
+```bash
+bash --version
+curl --version
+yt-dlp --version
+ffmpeg -version
+ffprobe -version
+```
+
+### 2. Tải V9.1 trực tiếp từ GitHub
+
+Chạy nguyên khối lệnh:
+
+```bash
+mkdir -p "$HOME/downloads"
+cd "$HOME/downloads"
+
+curl -fL \
+  "https://raw.githubusercontent.com/duyuyd/Download-phim-nh-b-ng-termux/main/dowvideo_v9_1.sh" \
+  -o dowvideo_v9_1.sh
+
+chmod +x dowvideo_v9_1.sh
+bash -n dowvideo_v9_1.sh && echo "Bash syntax: OK"
+```
+
+### 3. Chạy chương trình
+
+```bash
+bash "$HOME/downloads/dowvideo_v9_1.sh"
+```
+
+Lần đầu, thư mục lưu mặc định là:
+
+```text
+~/storage/downloads
+```
+
+Nếu chưa cấp quyền bộ nhớ hoặc thư mục chưa khả dụng, script dùng:
+
+```text
+~/downloads
+```
+
+## 🚀 Cách tải video
+
+1. Mở dowvideo V9.1.
+2. Chọn **3 — AUTO**.
+3. Dán URL trang video hoặc URL media.
+4. Chờ công cụ phân tích và thử tải.
+5. Kiểm tra file trong thư mục Downloads.
+
+Nếu AUTO không tìm thấy nguồn hợp lệ, chọn **1 — X-RAY** để xem báo cáo ứng viên. Chọn **2 — Xác minh URL** và nhập số thứ tự của ứng viên HLS/DASH cần kiểm tra. Chỉ dùng mục **4 — Tải HLS/DASH đã xác minh** sau khi URL được xác minh.
+
+## 🔄 Cập nhật lên phiên bản mới
+
+Chạy lại lệnh tải từ GitHub để thay file cũ:
+
+```bash
+curl -fL \
+  "https://raw.githubusercontent.com/duyuyd/Download-phim-nh-b-ng-termux/main/dowvideo_v9_1.sh" \
+  -o "$HOME/downloads/dowvideo_v9_1.sh"
+
+chmod +x "$HOME/downloads/dowvideo_v9_1.sh"
+bash -n "$HOME/downloads/dowvideo_v9_1.sh" && \
+bash "$HOME/downloads/dowvideo_v9_1.sh"
+```
+
+Nên sao lưu bản đang dùng trước khi cập nhật:
+
+```bash
+cp "$HOME/downloads/dowvideo_v9_1.sh" \
+   "$HOME/downloads/dowvideo_v9_1.sh.bak"
+```
+
+## ⌨️ Chạy bằng dòng lệnh (CLI)
+
+Phân tích URL:
+
+```bash
+bash "$HOME/downloads/dowvideo_v9_1.sh" --url "https://example.com/video"
+```
+
+Tự động phân tích và tải:
+
+```bash
+bash "$HOME/downloads/dowvideo_v9_1.sh" \
+  --url "https://example.com/video" --auto
+```
+
+Chỉ chạy mô phỏng, không tải:
+
+```bash
+bash "$HOME/downloads/dowvideo_v9_1.sh" \
+  --url "https://example.com/video" --auto --dry-run
+```
+
+Giới hạn tốc độ và số lần thử lại:
+
+```bash
+bash "$HOME/downloads/dowvideo_v9_1.sh" \
+  --url "https://example.com/video" --auto \
+  --rate 2M --retries 8
+```
+
+Dùng proxy hoặc file cookies hợp lệ do chính bạn cung cấp:
+
+```bash
+bash "$HOME/downloads/dowvideo_v9_1.sh" \
+  --url "https://example.com/video" --auto \
+  --proxy "http://127.0.0.1:8080" \
+  --cookies "$HOME/cookies.txt"
+```
+
+Chỉ dùng cookies của tài khoản bạn có quyền sử dụng. Không gửi file cookies cho người khác.
+
+## 📚 Tải hàng loạt bằng Queue
+
+### TSV
+
+Tạo file:
+
+```bash
+cat > "$HOME/downloads/queue.tsv" <<'EOF'
+# URL<TAB>mode<TAB>referer
+https://example.com/video-1	auto	https://example.com/video-1
+https://example.com/video-2	xray	https://example.com
+EOF
+```
+
+Chạy queue:
+
+```bash
+bash "$HOME/downloads/dowvideo_v9_1.sh" \
+  --queue "$HOME/downloads/queue.tsv"
+```
+
+### JSON
+
+```bash
+cat > "$HOME/downloads/queue.json" <<'EOF'
+{
+  "items": [
+    {
+      "url": "https://example.com/video-1",
+      "mode": "auto",
+      "referer": "https://example.com"
+    },
+    {
+      "url": "https://example.com/video-2",
+      "mode": "xray"
+    }
+  ]
+}
+EOF
+```
+
+Chạy:
+
+```bash
+bash "$HOME/downloads/dowvideo_v9_1.sh" \
+  --queue "$HOME/downloads/queue.json"
+```
+
+**Lưu ý:** Bản V9.1 trong repository chạy queue tuần tự để bảo toàn cache và tránh xung đột file trên Android. Tham số `--jobs` chưa được bật trong bản phát hành này.
+
+## 🧰 Menu chức năng
+
+| Mục | Chức năng |
+|---:|---|
+| 1 | X-RAY: phân tích HTML / iframe / media |
+| 2 | Xác minh URL ứng viên |
+| 3 | AUTO: dán URL để tự tải |
+| 4 | Tải HLS/DASH đã xác minh bằng FFmpeg |
+| 5 | Xem định dạng yt-dlp |
+| 6 | Kiểm tra công cụ |
+| 7 | Cập nhật Termux và yt-dlp |
+| 8 | Xem báo cáo URL |
+| 9 | Kiểm tra công cụ nâng cao |
+| 10 | Chẩn đoán HTTP |
+| 11 | Queue TSV/JSON |
+| 12 | Xem lịch sử |
+| 13 | Thống kê |
+| 14 | Dọn cache |
+
+## 📂 Vị trí dữ liệu
+
+| Dữ liệu | Đường dẫn mặc định |
+|---|---|
+| Script | `~/downloads/dowvideo_v9_1.sh` |
+| Video | `~/storage/downloads` |
+| Cache / báo cáo | `~/.cache/dowvideo` |
+| Lịch sử | `~/.cache/dowvideo/history.tsv` |
+| Fingerprint | `~/.cache/dowvideo/fingerprints.tsv` |
+| Plugin | `~/.config/dowvideo/plugins.d` |
+| Config | `~/.config/dowvideo/config` |
+
+## 🛠️ Sự cố thường gặp
+
+**Không tìm thấy yt-dlp / FFmpeg**
+
+```bash
+pkg update -y
+pkg install -y curl python ffmpeg yt-dlp
+```
+
+**Không có quyền truy cập Downloads**
+
+```bash
+termux-setup-storage
+```
+
+**Kiểm tra lỗi cú pháp script**
+
+```bash
+bash -n "$HOME/downloads/dowvideo_v9_1.sh"
+```
+
+**Cập nhật yt-dlp**
+
+```bash
+pkg upgrade -y
+pkg install -y yt-dlp
+```
+
+**Thiếu dung lượng**
+
+Kiểm tra:
+
+```bash
+df -h "$HOME"
+df -h "$HOME/storage/downloads"
+```
+
+## 🔐 An toàn và quyền sử dụng
+
+- Chỉ tải nội dung bạn sở hữu, nội dung được cấp phép tải hoặc nội dung công khai mà điều khoản cho phép.
+- Không dùng công cụ để vượt DRM, CAPTCHA, đăng nhập hoặc kiểm soát truy cập.
+- Cookies là thông tin xác thực nhạy cảm; giữ file ở chế độ riêng tư, không commit lên GitHub.
+- Plugin `.sh` có quyền thực thi lệnh Termux. Chỉ cài plugin từ nguồn bạn tin cậy.
+- Kiểm tra URL, dung lượng và giấy phép trước khi tải hoặc phân phối lại nội dung.
+
+## 📄 License
+
+MIT. Xem file [LICENSE](LICENSE) nếu có trong repository.
+
+---
+
+<p align="center">
+  <b>dowvideo V9.1</b><br>
+  Built for Termux · Android · Bash
+</p>
