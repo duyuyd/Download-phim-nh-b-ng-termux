@@ -230,6 +230,60 @@ PY
     termux-notification --title "dowvideo V12.0" --content "$(basename "$output")" 2>/dev/null || true
   fi
 }
+validate_all(){
+  need_tools || return 1
+  local f n=0 ok=0 bad=0 old_audio="$CLI_AUDIO" old_preset="$CLI_PRESET"
+  while IFS= read -r -d '' f; do
+    n=$((n+1))
+    case "$f" in *.m4a|*.mp3|*.aac|*.flac) CLI_AUDIO=1; CLI_PRESET=audio;; *) CLI_AUDIO=0; CLI_PRESET=best;; esac
+    if validate_file "$f"; then ok=$((ok+1)); else bad=$((bad+1)); yellow "Invalid: $f"; fi
+  done < <(find "$OUT" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4a' -o -iname '*.mp3' -o -iname '*.aac' -o -iname '*.flac' \) -print0)
+  CLI_AUDIO="$old_audio"; CLI_PRESET="$old_preset"
+  echo "Đã kiểm tra $n tệp | hợp lệ $ok | lỗi $bad"
+  [ "$bad" -eq 0 ]
+}
+retry_failed(){
+  [ -s "$FAILED_Q" ] || { yellow "Không có URL thất bại."; return 0; }
+  local tmp="$CACHE/failed.retry" stamp url reason ok=0 bad=0
+  : > "$tmp"
+  while IFS=$'\t' read -r stamp url reason; do
+    [ -n "$url" ] || continue
+    if auto_download "$url"; then ok=$((ok+1)); else bad=$((bad+1)); printf '%s\t%s\t%s\n' "$stamp" "$url" "$reason" >> "$tmp"; fi
+  done < "$FAILED_Q"
+  mv "$tmp" "$FAILED_Q"
+  echo "Thử lại: $ok thành công, $bad còn lỗi."
+  [ "$bad" -eq 0 ]
+}
+analyze_page(){ need_tools || return; ask_url && analyze_url "$INPUT_URL"; }
+run_wizard(){
+  local v tmp
+  echo "=== dowvideo V12.0 SETUP ==="
+  printf "Output folder [%s]: " "$OUT"; IFS= read -r v; [ -n "$v" ] && OUT="$v"
+  printf "HLS fragments 4..16 [%s]: " "$CONCURRENT_FRAGS"; IFS= read -r v
+  if [[ "$v" =~ ^[0-9]+$ ]]; then [ "$v" -lt 4 ] && v=4; [ "$v" -gt 16 ] && v=16; CONCURRENT_FRAGS="$v"; fi
+  printf "Minimum free MB [%s]: " "$MIN_FREE_MB"; IFS= read -r v; [[ "$v" =~ ^[0-9]+$ ]] && MIN_FREE_MB="$v"
+  printf "Preset [best/1080p/720p/480p/worst/audio] [%s]: " "$CLI_PRESET"; IFS= read -r v
+  case "$v" in best|1080p|720p|480p|worst|audio) CLI_PRESET="$v";; esac
+  mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
+  { printf '# dowvideo V12.0 config\n'; printf 'DOWVIDEO_OUT=%q\n' "$OUT"; printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\n' "$CONCURRENT_FRAGS"; printf 'DOWVIDEO_MIN_FREE_MB=%q\n' "$MIN_FREE_MB"; printf 'DOWVIDEO_DEFAULT_PRESET=%q\n' "$CLI_PRESET"; printf 'DOWVIDEO_META=%q\n' "$CLI_META"; printf 'DOWVIDEO_NOTIFY=%q\n' "$CLI_NOTIFY"; } > "$tmp"
+  chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu cấu hình: $CONF"
+}
+self_test(){
+  local fail=0 tmp
+  for x in bash python curl; do command -v "$x" >/dev/null 2>&1 && green "[OK] $x" || { red "[FAIL] $x"; fail=1; }; done
+  tmp="$CACHE/selftest.$$"; mkdir -p "$tmp"
+  printf '%s\n' '<video src="https://cdn.example.test/v.mp4"></video>' > "$tmp/test.html"
+  _extract "$tmp/test.html" "https://example.test/watch" "$tmp/out.tsv" >/dev/null 2>&1 && grep -q 'v.mp4' "$tmp/out.tsv" && green "[OK] X-RAY" || { red "[FAIL] X-RAY"; fail=1; }
+  printf abc > "$tmp/bad.mp4"
+  if command -v ffprobe >/dev/null 2>&1; then validate_file "$tmp/bad.mp4" && { red "[FAIL] validator accepted junk"; fail=1; } || green "[OK] validator rejects junk"; else yellow "[SKIP] ffprobe unavailable"; fi
+  rm -rf "$tmp"; [ "$fail" -eq 0 ] && green "SELF-TEST PASS" || red "SELF-TEST FAIL"; return "$fail"
+}
+show_current_settings(){
+  printf "APP=%s\nOUT=%s\nCACHE=%s\nCONF=%s\n" "$APP" "$OUT" "$CACHE" "$CONF"
+  printf "PRESET=%s AUDIO=%s META=%s NOTIFY=%s JSON=%s\n" "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META" "$CLI_NOTIFY" "$CLI_JSON"
+  printf "FRAGMENTS=%s MIN_FREE_MB=%s\n" "$CONCURRENT_FRAGS" "$MIN_FREE_MB"
+  [ -f "$CONF" ] && { echo "--- config ---"; cat "$CONF"; } || echo "Config chưa có."
+}
 doctor(){
   echo "$APP doctor"
   check_tools || true
