@@ -94,7 +94,50 @@ fingerprint(){ local f="$1" s h t; s=$(wc -c < "$f"|tr -d ' '); h=$(head -c 1048
 validate_file(){ local f="$1" s d v; [ -s "$f" ] || return 1; s=$(wc -c < "$f"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" 2>/dev/null|head -1); v=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null|head -1); [ -n "$v" ] && [ -n "$d" ] && [ "$s" -ge "$MIN_SIZE" ] && awk -v d="$d" -v m="$MIN_DURATION" 'BEGIN{exit !(d>=m)}'; }
 unique_dest(){ local stem="$1" ext="$2" n=0 p; while :; do p="$OUT/$stem${n:+_$n}.$ext"; [ -e "$p" ] || { printf '%s' "$p"; return; }; n=$((n+1)); done; }
 move_valid(){ local work="$1" src="$2" f dest fp; while IFS= read -r -d '' f; do if validate_file "$f"; then fp=$(fingerprint "$f"); if grep -Fq "$fp" "$FP_FILE" 2>/dev/null; then yellow 'Fingerprint đã từng xuất hiện; vẫn giữ bản tải mới để tránh xóa nhầm.'; fi; dest=$(unique_dest "$(basename "${f%.*}")" "${f##*.}"); mv "$f" "$dest" || return 1; printf '%s\t%s\n' "$fp" "$dest" >> "$FP_FILE"; local s d; s=$(wc -c < "$dest"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$dest" 2>/dev/null|head -1); record "$src" "$dest" ok "$s" "$d"; green "Đã lưu video hợp lệ: $dest"; return 0; fi; yellow "Loại tệp không hợp lệ: $(basename "$f")"; rm -f "$f"; done < <(find "$work" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.ts' \) -print0); return 1; }
-ytdlp_download(){ local url="$1" ref="$2" key work rc try=1; key=$(printf '%s' "$url"|sha256sum|awk '{print substr($1,1,16)}'); work="$CACHE/jobs/$key"; mkdir -p "$work"; [ "$DRY_RUN" = 1 ] && { echo "[DRY-RUN] yt-dlp $url"; return 0; }; check_disk || return 1; local -a a; a=(--no-warnings --no-playlist --continue --retries "$MAX_RETRIES" --fragment-retries "$MAX_RETRIES" --retry-sleep 2 --socket-timeout 30 --concurrent-fragments "$CONCURRENT_FRAGS" -f 'bv*+ba/b' --merge-output-format mp4 -o "$work/%(title).150B [%(id)s].%(ext)s"); [ -n "$ref" ] && a+=(--referer "$ref"); [ -n "$CLI_COOKIES" ] && [ -f "$CLI_COOKIES" ] && a+=(--cookies "$CLI_COOKIES"); [ -n "$CLI_RATE" ] && a+=(--limit-rate "$CLI_RATE"); while [ "$try" -le 3 ]; do yt-dlp "${a[@]}" "$url"; rc=$?; move_valid "$work" "$url" && return 0; [ "$rc" -eq 0 ] && return 1; [ "$try" -lt 3 ] && sleep $((try*2)); try=$((try+1)); done; return 1; }
+format_selector(){
+  case "$CLI_PRESET" in
+    best) printf 'bv*+ba/b';;
+    1080p) printf 'bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b';;
+    720p) printf 'bv*[height<=720]+ba/b[height<=720]/bv*+ba/b';;
+    480p) printf 'bv*[height<=480]+ba/b[height<=480]/bv*+ba/b';;
+    worst) printf 'wv*+wa/w';;
+    audio) printf 'ba/b';;
+  esac
+}
+ytdlp_download(){
+  local url="$1" ref="$2" key work rc try=1 tmpl fmt
+  key=$(printf '%s' "$url"|sha256sum|awk '{print substr($1,1,20)}')
+  work="$CACHE/jobs/$key"; mkdir -p "$work"
+  [ "$DRY_RUN" = 1 ] && { echo "[DRY-RUN] yt-dlp $url"; return 0; }
+  check_disk || return 1
+  tmpl="$CLI_TEMPLATE"; [ -n "$tmpl" ] || tmpl='%(title).150B [%(id)s].%(ext)s'
+  case "$tmpl" in *'/'*) red 'Template cannot contain path separators'; return 1;; esac
+  fmt=$(format_selector)
+  local -a a
+  a=(--no-warnings --no-playlist --continue --no-overwrites --progress
+     --retries "$MAX_RETRIES" --fragment-retries "$MAX_RETRIES"
+     --retry-sleep 1 --socket-timeout 25 --concurrent-fragments "$CONCURRENT_FRAGS"
+     --buffer-size 32K -f "$fmt" -o "$work/$tmpl")
+  [ -n "$ref" ] && a+=(--referer "$ref")
+  [ -n "$CLI_COOKIES" ] && [ -f "$CLI_COOKIES" ] && a+=(--cookies "$CLI_COOKIES")
+  [ -n "$CLI_PROXY" ] && a+=(--proxy "$CLI_PROXY")
+  [ -n "$CLI_RATE" ] && a+=(--limit-rate "$CLI_RATE")
+  [ "$CLI_META" = 1 ] && a+=(--write-info-json)
+  if [ "$CLI_AUDIO" = 1 ] || [ "$CLI_PRESET" = audio ]; then
+    a+=(-x --audio-format m4a --audio-quality 0)
+  else
+    a+=(--merge-output-format mp4)
+  fi
+  while [ "$try" -le 3 ]; do
+    echo "[TURBO] lần $try/3 | fragments=$CONCURRENT_FRAGS | preset=$CLI_PRESET"
+    yt-dlp ${a[@]} "$url"; rc=$?
+    move_valid "$work" "$url" && return 0
+    [ "$rc" = 0 ] && break
+    [ "$try" -lt 3 ] && sleep "$((try * 2))"
+    try=$((try+1))
+  done
+  return 1
+}
 ffmpeg_download(){ local url="$1" ref="$2" work="$CACHE/ffmpeg_$$" f; [ "$DRY_RUN" = 1 ] && { echo "[DRY-RUN] ffmpeg $url"; return 0; }; check_disk || return 1; mkdir -p "$work"; f="$work/output.mkv"; local h; printf -v h 'User-Agent: %s\r\nReferer: %s\r\n' "$(get_ua)" "$ref"; ffmpeg -hide_banner -nostdin -y -headers "$h" -i "$url" -map 0:v:0 -map '0:a?' -c copy "$f" || { rm -rf "$work"; return 1; }; move_valid "$work" "$url"; local rc=$?; rm -rf "$work"; return "$rc"; }
 auto_scan(){ local page="$1" cand="$CACHE/auto.tsv" extra="$CACHE/extra.tsv" status kind where url depth=0; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$CACHE/auto.html" || return 1; _extract "$CACHE/auto.html" "$page" "$cand" >/dev/null || return 1; while [ "$depth" -lt "$IFRAME_MAX_DEPTH" ]; do depth=$((depth+1)); while IFS=$'\t' read -r status kind where url; do [[ "$kind" == IFRAME || "$kind" == PLAYER ]] || continue; curl -fLsS --max-time 15 -A "$(get_ua)" -e "$page" "$url" -o "$CACHE/nested.html" 2>/dev/null || continue; _extract "$CACHE/nested.html" "$url" "$extra" >/dev/null 2>&1 || true; [ -s "$extra" ] && cat "$extra" >> "$cand"; done < "$cand"; done; awk -F '\t' '!seen[$4]++' "$cand" > "$CACHE/auto.unique"; mv "$CACHE/auto.unique" "$cand"; local count=0; while IFS=$'\t' read -r status kind where url; do [[ "$status" == PLACEHOLDER* ]] && continue; count=$((count+1)); [ "$count" -le "$MAX_CANDIDATES_TO_TRY" ] || break; case "$kind" in HLS|DASH|MEDIA) if probe "$url" "$page" "$kind"; then ytdlp_download "$url" "$page" && return 0; [[ "$kind" == HLS || "$kind" == DASH ]] && ffmpeg_download "$url" "$page" && return 0; fi;; IFRAME|PLAYER|LINK) ytdlp_download "$url" "$page" && return 0;; esac; done < "$cand"; return 1; }
 auto_download(){ local page="$1"; save_page "$page"; if [ "$DRY_RUN" = 1 ]; then analyze_url "$page"; return $?; fi; local work="$CACHE/plugin_$$"; mkdir -p "$work"; try_plugins "$page" "$page" "$work" && move_valid "$work" "$page" && return 0; ytdlp_download "$page" "$page" && return 0; auto_scan "$page"; }
