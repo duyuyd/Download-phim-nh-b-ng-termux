@@ -148,7 +148,24 @@ ytdlp_download(){
   done
   return 1
 }
-ffmpeg_download(){ local url="$1" ref="$2" work="$CACHE/ffmpeg_$$" f; [ "$DRY_RUN" = 1 ] && { echo "[DRY-RUN] ffmpeg $url"; return 0; }; check_disk || return 1; mkdir -p "$work"; f="$work/output.mkv"; local h; printf -v h 'User-Agent: %s\r\nReferer: %s\r\n' "$(get_ua)" "$ref"; ffmpeg -hide_banner -nostdin -y -headers "$h" -i "$url" -map 0:v:0 -map '0:a?' -c copy "$f" || { rm -rf "$work"; return 1; }; move_valid "$work" "$url"; local rc=$?; rm -rf "$work"; return "$rc"; }
+ffmpeg_download(){
+  local url="$1" ref="$2" work="$CACHE/ffmpeg_$$" f hdr rc
+  [ "$DRY_RUN" = 1 ] && { echo "[DRY-RUN] ffmpeg $url"; return 0; }
+  check_disk || return 1
+  mkdir -p "$work"
+  printf -v hdr 'User-Agent: %s\r\nReferer: %s\r\n' "$(get_ua)" "$ref"
+  if [ "$CLI_AUDIO" = 1 ] || [ "$CLI_PRESET" = audio ]; then
+    f="$work/output.m4a"
+    ffmpeg -hide_banner -nostdin -y -headers "$hdr" -i "$url" -vn -c:a aac -b:a 192k "$f" || { rm -rf "$work"; return 1; }
+  else
+    f="$work/output.mkv"
+    ffmpeg -hide_banner -nostdin -y -headers "$hdr" -i "$url" -map 0:v:0 -map '0:a?' -c copy "$f" || { rm -rf "$work"; return 1; }
+  fi
+  move_valid "$work" "$url"
+  rc=$?
+  rm -rf "$work"
+  return "$rc"
+}
 auto_scan(){ local page="$1" cand="$CACHE/auto.tsv" extra="$CACHE/extra.tsv" status kind where url depth=0; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$CACHE/auto.html" || return 1; _extract "$CACHE/auto.html" "$page" "$cand" >/dev/null || return 1; while [ "$depth" -lt "$IFRAME_MAX_DEPTH" ]; do depth=$((depth+1)); while IFS=$'\t' read -r status kind where url; do [[ "$kind" == IFRAME || "$kind" == PLAYER ]] || continue; curl -fLsS --max-time 15 -A "$(get_ua)" -e "$page" "$url" -o "$CACHE/nested.html" 2>/dev/null || continue; _extract "$CACHE/nested.html" "$url" "$extra" >/dev/null 2>&1 || true; [ -s "$extra" ] && cat "$extra" >> "$cand"; done < "$cand"; done; awk -F '\t' '!seen[$4]++' "$cand" > "$CACHE/auto.unique"; mv "$CACHE/auto.unique" "$cand"; local count=0; while IFS=$'\t' read -r status kind where url; do [[ "$status" == PLACEHOLDER* ]] && continue; count=$((count+1)); [ "$count" -le "$MAX_CANDIDATES_TO_TRY" ] || break; case "$kind" in HLS|DASH|MEDIA) if probe "$url" "$page" "$kind"; then ytdlp_download "$url" "$page" && return 0; [[ "$kind" == HLS || "$kind" == DASH ]] && ffmpeg_download "$url" "$page" && return 0; fi;; IFRAME|PLAYER|LINK) ytdlp_download "$url" "$page" && return 0;; esac; done < "$cand"; return 1; }
 auto_download(){ local page="$1"; save_page "$page"; if [ "$DRY_RUN" = 1 ]; then analyze_url "$page"; return $?; fi; local work="$CACHE/plugin_$$"; mkdir -p "$work"; try_plugins "$page" "$page" "$work" && move_valid "$work" "$page" && return 0; ytdlp_download "$page" "$page" && return 0; auto_scan "$page"; local rc=$?; [ "$rc" -eq 0 ] || record_failed "$page" no_valid_media; return "$rc"; }
 download_direct(){ need_tools || return; ask_url || return; auto_download "$INPUT_URL"; }
