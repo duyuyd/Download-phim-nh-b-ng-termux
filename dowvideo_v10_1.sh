@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# dowvideo V9.1
+# dowvideo V10.1
 # Public/authorized media downloader for Termux.
 # No CAPTCHA, DRM, login, or access-control bypass.
 set -u
@@ -23,13 +23,13 @@ UA_POOL=(
 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36')
 usage(){ cat <<'HELP'
 dowvideo V10.1 - Termux performance edition
-  dowvideo_v9_1.sh                         Menu
-  dowvideo_v9_1.sh --url URL               Phân tích URL
-  dowvideo_v9_1.sh --url URL --auto        Tự phân tích và tải
-  dowvideo_v9_1.sh --queue FILE --jobs 2   Queue TSV/JSON
-  dowvideo_v9_1.sh --url URL --auto --dry-run
-  dowvideo_v9_1.sh --stats | --cleanup
-Options: --proxy URL --cookies FILE --rate 2M --retries N --log FILE
+  dowvideo_v10_1.sh                         Menu
+  dowvideo_v10_1.sh --url URL               Phân tích URL
+  dowvideo_v10_1.sh --url URL --auto        Tự phân tích và tải
+  dowvideo_v10_1.sh --queue FILE          Queue TSV/JSON (sequential)
+  dowvideo_v10_1.sh --url URL --auto --dry-run
+  dowvideo_v10_1.sh --stats | --cleanup
+Options: --preset best|1080p|720p|480p|worst|audio --audio-only\n         --template FMT --meta --json --notify --proxy URL --cookies FILE\n         --rate 2M --retries N --log FILE --log-format text|json\nHLS speed: default 12 fragments; tune with DOWVIDEO_CONCURRENT_FRAGMENTS (4-16).
 Queue TSV: URL<TAB>auto|xray<TAB>referer
 Queue JSON: ["url"] hoặc {"items":[{"url":"...","mode":"auto"}]}
 Chỉ tải nội dung công khai hoặc nội dung bạn có quyền truy cập.
@@ -192,13 +192,16 @@ doctor(){
   echo "HLS concurrent fragments=$CONCURRENT_FRAGS"
 }
 validate_all(){
-  local f n=0 ok=0 bad=0 old_audio="$CLI_AUDIO"
+  local f n=0 ok=0 bad=0 old_audio="$CLI_AUDIO" old_preset="$CLI_PRESET"
   while IFS= read -r -d '' f; do
     n=$((n+1))
-    case "$f" in *.m4a|*.mp3|*.aac|*.flac) CLI_AUDIO=1;; *) CLI_AUDIO=0;; esac
+    case "$f" in
+      *.m4a|*.mp3|*.aac|*.flac) CLI_AUDIO=1; CLI_PRESET=audio;;
+      *) CLI_AUDIO=0; CLI_PRESET=best;;
+    esac
     if validate_file "$f"; then ok=$((ok+1)); else bad=$((bad+1)); yellow "Invalid: $f"; fi
   done < <(find "$OUT" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4a' -o -iname '*.mp3' -o -iname '*.aac' -o -iname '*.flac' \) -print0)
-  CLI_AUDIO="$old_audio"
+  CLI_AUDIO="$old_audio"; CLI_PRESET="$old_preset"
   echo "Đã kiểm tra $n tệp | hợp lệ $ok | lỗi $bad"
   [ "$bad" -eq 0 ]
 }
