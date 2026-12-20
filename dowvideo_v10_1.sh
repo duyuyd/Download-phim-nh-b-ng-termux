@@ -21,19 +21,37 @@ UA_POOL=(
 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.36'
 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36')
-usage(){ cat <<'HELP'
+usage(){
+cat <<'HELP'
 dowvideo V10.1 - Termux performance edition
-  dowvideo_v10_1.sh                         Menu
-  dowvideo_v10_1.sh --url URL               Phân tích URL
-  dowvideo_v10_1.sh --url URL --auto        Tự phân tích và tải
-  dowvideo_v10_1.sh --queue FILE          Queue TSV/JSON (sequential)
-  dowvideo_v10_1.sh --url URL --auto --dry-run
-  dowvideo_v10_1.sh --stats | --cleanup
-Options: --preset best|1080p|720p|480p|worst|audio --audio-only\n         --template FMT --meta --json --notify --proxy URL --cookies FILE\n         --rate 2M --retries N --log FILE --log-format text|json\nHLS speed: default 12 fragments; tune with DOWVIDEO_CONCURRENT_FRAGMENTS (4-16).
-Queue TSV: URL<TAB>auto|xray<TAB>referer
-Queue JSON: ["url"] hoặc {"items":[{"url":"...","mode":"auto"}]}
-Chỉ tải nội dung công khai hoặc nội dung bạn có quyền truy cập.
-Không vượt CAPTCHA, DRM, đăng nhập hoặc kiểm soát truy cập.
+
+Commands:
+  dowvideo_v10_1.sh                         Open menu
+  dowvideo_v10_1.sh inspect URL             X-RAY analysis
+  dowvideo_v10_1.sh fetch URL               Auto analyze and download
+  dowvideo_v10_1.sh batch FILE              TSV/JSON queue (sequential)
+  dowvideo_v10_1.sh doctor                  Check environment
+  dowvideo_v10_1.sh validate-all            Validate output files with FFprobe
+  dowvideo_v10_1.sh retry-failed            Retry failed URLs
+  dowvideo_v10_1.sh url-type URL            Detect URL type
+  dowvideo_v10_1.sh stats                   Download statistics
+  dowvideo_v10_1.sh cleanup                 Clean old cache
+
+Options:
+  --url URL --auto --queue FILE
+  --preset best|1080p|720p|480p|worst|audio
+  --audio-only --template FMT --meta --json
+  --proxy URL --cookies FILE --rate 2M --retries N
+  --dry-run --no-menu --log FILE --log-format text|json --notify
+  --config FILE --plugin-dir DIR --help
+
+HLS speed:
+  Default: 12 concurrent fragments.
+  Tune from 4 to 16 with DOWVIDEO_CONCURRENT_FRAGMENTS.
+
+Queue runs sequentially to avoid file/cache collisions on Android.
+Only download public or authorized media.
+No CAPTCHA, DRM, login, or access-control bypass.
 HELP
 }
 if [ "$#" -gt 0 ]; then case "$1" in inspect|fetch|batch|doctor|validate-all|retry-failed|url-type|stats|cleanup) SUBCMD="$1"; shift;; esac; fi
@@ -70,7 +88,16 @@ red(){ printf '\033[31m%s\033[0m\n' "$*" >&2; }
 green(){ printf '\033[32m%s\033[0m\n' "$*"; }
 yellow(){ printf '\033[33m%s\033[0m\n' "$*"; }
 blue(){ printf '\033[36m%s\033[0m\n' "$*"; }
-log(){ [ -n "$LOG_FILE" ] && printf '%s %s\n' "$(date -Iseconds 2>/dev/null)" "$*" >> "$LOG_FILE"; return 0; }
+log(){
+  [ -n "$LOG_FILE" ] || return 0
+  mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null
+  if [ "$LOG_FORMAT" = json ]; then
+    python -c 'import sys,json,datetime; print(json.dumps({"time":datetime.datetime.now().astimezone().isoformat(),"message":sys.argv[1]},ensure_ascii=False))' "$*" >> "$LOG_FILE"
+  else
+    printf '%s %s\n' "$(date -Iseconds 2>/dev/null)" "$*" >> "$LOG_FILE"
+  fi
+  return 0
+}
 pause(){ [ "$NON_INTERACTIVE" = 1 ] && return; printf '\nNhấn Enter...'; IFS= read -r _; }
 valid_url(){ case "${1:-}" in http://*|https://*) return 0;; *) return 1;; esac; }
 ask_url(){ if [ "$NON_INTERACTIVE" = 1 ] && [ -n "$CLI_URL" ]; then INPUT_URL="$CLI_URL"; else printf 'Dán URL: '; IFS= read -r INPUT_URL; fi; valid_url "$INPUT_URL" || { red 'URL không hợp lệ.'; return 1; }; }
