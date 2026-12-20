@@ -85,13 +85,15 @@ mkdir -p "$CACHE" "$BASE" "$(dirname "$CONF")" "$(dirname "$HISTORY")"
 [ "$NOTIFY_SET" = 0 ] && CLI_NOTIFY="${DOWVIDEO_NOTIFY:-$CLI_NOTIFY}"
 [ ! -d "$HOME/storage/downloads" ] && [ -z "${DOWVIDEO_OUT:-}" ] && OUT="$BASE"
 mkdir -p "$OUT" "$CACHE/jobs" "$(dirname "$FAILED_Q")"
+: >> "$FAILED_Q"
 HTML="$CACHE/page.html" CANDIDATES="$CACHE/candidates.tsv" VERIFIED="$CACHE/verified_url.txt" VERIFIED_REF="$CACHE/verified_referer.txt"
 [ -s "$CACHE/page_url.txt" ] && PAGE_URL="$(head -n1 "$CACHE/page_url.txt")"
 if [ -n "$CLI_PROXY" ]; then export HTTP_PROXY="$CLI_PROXY" HTTPS_PROXY="$CLI_PROXY" http_proxy="$CLI_PROXY" https_proxy="$CLI_PROXY"; fi
 red(){ printf '\033[31m%s\033[0m\n' "$*" >&2; }
 green(){ printf '\033[32m%s\033[0m\n' "$*"; }
 yellow(){ printf '\033[33m%s\033[0m\n' "$*"; }
-blue(){ printf '\033[36m%s\033[0m\n' "$*"; }
+blue(){ if [ "$NO_COLOR" = 1 ]; then printf '%s\n' "$*"; else printf '\033[36m%s\033[0m\n' "$*"; fi; }
+cyan(){ blue "$@"; }
 log(){
   [ -n "$LOG_FILE" ] || return 0
   mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null
@@ -299,24 +301,24 @@ run_wizard(){
   printf 'Metadata [y/N]: '; IFS= read -r v; case "$v" in y|Y|yes) CLI_META=1;; n|N|no) CLI_META=0;; esac
   printf 'Android notification [y/N]: '; IFS= read -r v; case "$v" in y|Y|yes) CLI_NOTIFY=1;; n|N|no) CLI_NOTIFY=0;; esac
   mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
-  { printf '# dowvideo V11.0 config\\n'; printf 'DOWVIDEO_OUT=%q\\n' "$OUT"; printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\\n' "$CONCURRENT_FRAGS"; printf 'DOWVIDEO_MIN_FREE_MB=%q\\n' "$MIN_FREE_MB"; printf 'DOWVIDEO_DEFAULT_PRESET=%q\\n' "$CLI_PRESET"; printf 'DOWVIDEO_META=%q\\n' "$CLI_META"; printf 'DOWVIDEO_NOTIFY=%q\\n' "$CLI_NOTIFY"; } > "$tmp"
+  { printf '# dowvideo V11.0 config\n'; printf 'DOWVIDEO_OUT=%q\n' "$OUT"; printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\n' "$CONCURRENT_FRAGS"; printf 'DOWVIDEO_MIN_FREE_MB=%q\n' "$MIN_FREE_MB"; printf 'DOWVIDEO_DEFAULT_PRESET=%q\n' "$CLI_PRESET"; printf 'DOWVIDEO_META=%q\n' "$CLI_META"; printf 'DOWVIDEO_NOTIFY=%q\n' "$CLI_NOTIFY"; } > "$tmp"
   chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu cấu hình: $CONF"
 }
 self_test(){
   local fail=0 tmp
   for x in bash python curl; do command -v "$x" >/dev/null 2>&1 && green "[OK] $x" || { red "[FAIL] $x"; fail=1; }; done
   tmp="$CACHE/selftest.$$"; mkdir -p "$tmp"
-  printf '%s\\n' '<video src="https://cdn.example.test/v.mp4"></video>' > "$tmp/test.html"
+  printf '%s\n' '<video src="https://cdn.example.test/v.mp4"></video>' > "$tmp/test.html"
   _extract "$tmp/test.html" "https://example.test/watch" "$tmp/out.tsv" >/dev/null 2>&1 && grep -q 'v.mp4' "$tmp/out.tsv" && green '[OK] X-RAY' || { red '[FAIL] X-RAY'; fail=1; }
   printf abc > "$tmp/bad.mp4"
   if command -v ffprobe >/dev/null 2>&1; then validate_file "$tmp/bad.mp4" && { red '[FAIL] validator accepted junk'; fail=1; } || green '[OK] validator rejects junk'; else yellow '[SKIP] ffprobe unavailable'; fi
   rm -rf "$tmp"; [ "$fail" -eq 0 ] && green 'SELF-TEST PASS' || red 'SELF-TEST FAIL'; return "$fail"
 }
 show_current_settings(){
-  printf 'APP=%s\\nOUT=%s\\nCACHE=%s\\nCONF=%s\\n' "$APP" "$OUT" "$CACHE" "$CONF"
-  printf 'PRESET=%s AUDIO=%s META=%s NOTIFY=%s JSON=%s\\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META" "$CLI_NOTIFY" "$CLI_JSON"
-  printf 'PROXY=%s COOKIES=%s RATE=%s JOBS=%s\\n' "${CLI_PROXY:+set}" "${CLI_COOKIES:+set}" "${CLI_RATE:-unlimited}" "$CLI_JOBS"
-  printf 'FRAGMENTS=%s MIN_FREE_MB=%s\\n' "$CONCURRENT_FRAGS" "$MIN_FREE_MB"
+  printf 'APP=%s\nOUT=%s\nCACHE=%s\nCONF=%s\n' "$APP" "$OUT" "$CACHE" "$CONF"
+  printf 'PRESET=%s AUDIO=%s META=%s NOTIFY=%s JSON=%s\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META" "$CLI_NOTIFY" "$CLI_JSON"
+  printf 'PROXY=%s COOKIES=%s RATE=%s JOBS=%s\n' "${CLI_PROXY:+set}" "${CLI_COOKIES:+set}" "${CLI_RATE:-unlimited}" "$CLI_JOBS"
+  printf 'FRAGMENTS=%s MIN_FREE_MB=%s\n' "$CONCURRENT_FRAGS" "$MIN_FREE_MB"
   [ -f "$CONF" ] && { echo '--- config ---'; cat "$CONF"; } || echo 'Config chưa có.'
 }
 if [ -n "$SUBCMD" ]; then
@@ -337,15 +339,15 @@ fi
 if [ "$CLI_SELF_TEST" = 1 ]; then self_test; exit $?; fi
 if [ "$NON_INTERACTIVE" = 1 ]; then [ "$CLI_STATS" = 1 ] && { show_stats; exit; }; [ "$CLI_CLEANUP" = 1 ] && { cleanup_cache; exit; }; need_tools || exit 1; [ -n "$CLI_QUEUE" ] && { queue_run "$CLI_QUEUE"; exit $?; }; [ -n "$CLI_URL" ] || { usage; exit 2; }; valid_url "$CLI_URL" || exit 2; if [ "$CLI_AUTO" = 1 ]; then auto_download "$CLI_URL"; else analyze_url "$CLI_URL"; fi; exit $?; fi
 section(){ cyan "━━ $1 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"; }
-item(){ printf '  \\033[1;33m%2s\\033[0m  %s\\n' "$1" "$2"; }
+item(){ printf '  \033[1;33m%2s\033[0m  %s\n' "$1" "$2"; }
 menu_status(){
   local free stats total ok fail failed
   free="$(df -Pm "$OUT" 2>/dev/null | awk 'NR==2{print $4}')"; [ -n "$free" ] || free='?'
-  stats="$(awk -F '\\t' '{n++;if($4=="ok")o++;else f++}END{print n+0,o+0,f+0}' "$HISTORY" 2>/dev/null)"; read -r total ok fail <<< "$stats"
+  stats="$(awk -F '\t' '{n++;if($4=="ok")o++;else f++}END{print n+0,o+0,f+0}' "$HISTORY" 2>/dev/null)"; read -r total ok fail <<< "$stats"
   failed="$(wc -l < "$FAILED_Q" 2>/dev/null | tr -d ' ')"; [ -n "$failed" ] || failed=0
-  printf '%s | %s\\n' "$(date -Iseconds 2>/dev/null)" "$OUT"
-  printf 'Disk %s MB | Downloads %s (OK:%s ERR:%s) | Failed %s\\n' "$free" "$total" "$ok" "$fail" "$failed"
-  printf 'Preset %s | Audio %s | Meta %s | Notify %s | HLS fragments %s\\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META" "$CLI_NOTIFY" "$CONCURRENT_FRAGS"
+  printf '%s | %s\n' "$(date -Iseconds 2>/dev/null)" "$OUT"
+  printf 'Disk %s MB | Downloads %s (OK:%s ERR:%s) | Failed %s\n' "$free" "$total" "$ok" "$fail" "$failed"
+  printf 'Preset %s | Audio %s | Meta %s | Notify %s | HLS fragments %s\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META" "$CLI_NOTIFY" "$CONCURRENT_FRAGS"
 }
 while true; do
   clear 2>/dev/null || true
@@ -362,7 +364,7 @@ while true; do
   section 'CÔNG CỤ & CẤU HÌNH'
   item 6 'Kiểm tra công cụ'; item 7 'Cập nhật Termux'; item 9 'Công cụ tùy chọn'; item 15 'Doctor'
   item 19 'Chọn preset'; item 20 'Audio-only'; item 21 'Metadata'; item 22 'Thông báo Android'; item 23 'Wizard'; item 24 'Self-test'; item 25 'Xem cấu hình'; item 0 'Thoát'
-  printf '\\nChọn [0-25]: '; IFS= read -r choice
+  printf '\nChọn [0-25]: '; IFS= read -r choice
   case "$choice" in
     1) analyze_page; pause;; 2) verify_candidate; pause;; 3) download_direct; pause;;
     4) hls_download; pause;; 5) show_formats; pause;; 6) need_tools && check_tools; pause;;
