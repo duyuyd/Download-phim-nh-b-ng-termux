@@ -31,6 +31,21 @@
 - **Queue:** Hỗ trợ danh sách TSV hoặc JSON; xử lý tuần tự để giảm xung đột trên Android.
 - **Lịch sử và báo cáo:** Lưu kết quả trong cache riêng của Termux.
 
+
+## Experimental V11.0 — modern Termux menu
+
+The V11.0 candidate is available on the `feature/dowvideo-v11.0-modern-menu` branch. It keeps the existing V9.1/V10.1 scripts intact and adds a grouped mobile menu, status dashboard, configuration wizard, doctor checks, self-test, and FFprobe validation of the output folder. Queue processing remains sequential on Android. It only inspects public/static HTML and does not execute page JavaScript or bypass CAPTCHA, DRM, login, or access controls.
+
+Do not replace your current V10.1 installation until the V11.0 pull request checks pass and you have tested it on your own Termux device. To try the branch without changing `main`:
+
+```bash
+git clone -b feature/dowvideo-v11.0-modern-menu https://github.com/duyuyd/Download-phim-nh-b-ng-termux.git dowvideo-v11
+cd dowvideo-v11
+bash -n dowvideo_v11_0.sh
+bash dowvideo_v11_0.sh self-test
+bash dowvideo_v11_0.sh
+```
+
 ## 📱 Cài đặt trên Android / Termux
 
 ### 1. Chuẩn bị Termux
