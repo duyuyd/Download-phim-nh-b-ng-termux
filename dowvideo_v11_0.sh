@@ -56,7 +56,7 @@ HELP
 }
 if [ "$#" -gt 0 ]; then case "$1" in inspect|fetch|batch|doctor|validate-all|retry-failed|url-type|stats|cleanup|wizard|self-test) SUBCMD="$1"; shift;; esac; fi
 while (($#)); do case "$1" in
---dry-run) DRY_RUN=1;; --no-menu) NON_INTERACTIVE=1;; --auto) CLI_AUTO=1;; --stats) CLI_STATS=1;; --cleanup) CLI_CLEANUP=1;; --self-test) CLI_SELF_TEST=1;; --no-color) NO_COLOR=1;;
+--dry-run) DRY_RUN=1;; --no-menu) NON_INTERACTIVE=1;; --auto) CLI_AUTO=1;; --stats) CLI_STATS=1;; --cleanup) CLI_CLEANUP=1;; --self-test) CLI_SELF_TEST=1;; --no-color) NO_COLOR=1;; --version) echo "$APP"; exit 0;;
 --url) shift; CLI_URL="${1:-}";; --url=*) CLI_URL="${1#*=}";;
 --queue) shift; CLI_QUEUE="${1:-}";; --queue=*) CLI_QUEUE="${1#*=}";;
 --jobs) shift; CLI_JOBS="${1:-1}";; --jobs=*) CLI_JOBS="${1#*=}";;
@@ -69,51 +69,7 @@ while (($#)); do case "$1" in
 --template) shift; CLI_TEMPLATE="${1:-}";; --meta) CLI_META=1; META_SET=1;; --json) CLI_JSON=1;; --notify) CLI_NOTIFY=1; NOTIFY_SET=1;;
 --log-format) shift; LOG_FORMAT="${1:-text}";;
 --config) shift; CONF="${1:-}";; --plugin-dir) shift; PLUGIN_DIR="${1:-}";;
---version) echo "$APP"; exit 0;;
--h|--help) usage; exit 0;; *) validate_all(){
-  need_tools || return 1
-  local f n=0 ok=0 bad=0 old_audio="$CLI_AUDIO" old_preset="$CLI_PRESET"
-  while IFS= read -r -d '' f; do
-    n=$((n+1))
-    case "$f" in *.m4a|*.mp3|*.aac|*.flac) CLI_AUDIO=1; CLI_PRESET=audio;; *) CLI_AUDIO=0; CLI_PRESET=best;; esac
-    if validate_file "$f"; then ok=$((ok+1)); else bad=$((bad+1)); yellow "Không hợp lệ: $f"; fi
-  done < <(find "$OUT" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4a' -o -iname '*.mp3' -o -iname '*.aac' -o -iname '*.flac' \) -print0)
-  CLI_AUDIO="$old_audio"; CLI_PRESET="$old_preset"
-  echo "Đã kiểm tra $n file | hợp lệ $ok | lỗi $bad"; [ "$bad" -eq 0]
-}
-run_wizard(){
-  local v tmp
-  echo '=== WIZARD dowvideo V11.0 ==='
-  printf 'Output folder [%s]: ' "$OUT"; IFS= read -r v; [ -n "$v" ] && OUT="$v"
-  printf 'HLS fragments 4..16 [%s]: ' "$CONCURRENT_FRAGS"; IFS= read -r v
-  if [[ "$v" =~ ^[0-9]+$ ]]; then [ "$v" -lt 4 ] && v=4; [ "$v" -gt 16 ] && v=16; CONCURRENT_FRAGS="$v"; fi
-  printf 'Minimum free MB [%s]: ' "$MIN_FREE_MB"; IFS= read -r v; [[ "$v" =~ ^[0-9]+$ ]] && MIN_FREE_MB="$v"
-  printf 'Preset [best/1080p/720p/480p/worst/audio] [%s]: ' "$CLI_PRESET"; IFS= read -r v
-  case "$v" in best|1080p|720p|480p|worst|audio) CLI_PRESET="$v";; esac
-  printf 'Metadata [y/N]: '; IFS= read -r v; case "$v" in y|Y|yes) CLI_META=1;; n|N|no) CLI_META=0;; esac
-  printf 'Android notification [y/N]: '; IFS= read -r v; case "$v" in y|Y|yes) CLI_NOTIFY=1;; n|N|no) CLI_NOTIFY=0;; esac
-  mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
-  { printf '# dowvideo V11.0 config\\n'; printf 'DOWVIDEO_OUT=%q\\n' "$OUT"; printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\\n' "$CONCURRENT_FRAGS"; printf 'DOWVIDEO_MIN_FREE_MB=%q\\n' "$MIN_FREE_MB"; printf 'DOWVIDEO_DEFAULT_PRESET=%q\\n' "$CLI_PRESET"; printf 'DOWVIDEO_META=%q\\n' "$CLI_META"; printf 'DOWVIDEO_NOTIFY=%q\\n' "$CLI_NOTIFY"; } > "$tmp"
-  chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu cấu hình: $CONF"
-}
-self_test(){
-  local fail=0 tmp
-  for x in bash python curl; do command -v "$x" >/dev/null 2>&1 && green "[OK] $x" || { red "[FAIL] $x"; fail=1; }; done
-  tmp="$CACHE/selftest.$$"; mkdir -p "$tmp"
-  printf '%s\\n' '<video src="https://cdn.example.test/v.mp4"></video>' > "$tmp/test.html"
-  _extract "$tmp/test.html" "https://example.test/watch" "$tmp/out.tsv" >/dev/null 2>&1 && grep -q 'v.mp4' "$tmp/out.tsv" && green '[OK] X-RAY' || { red '[FAIL] X-RAY'; fail=1; }
-  printf abc > "$tmp/bad.mp4"
-  validate_file "$tmp/bad.mp4" && { red '[FAIL] validator accepted junk'; fail=1; } || green '[OK] validator rejects junk'
-  rm -rf "$tmp"; [ "$fail" -eq 0 ] && green 'SELF-TEST PASS' || red 'SELF-TEST FAIL'; return "$fail"
-}
-show_current_settings(){
-  printf 'APP=%s\\nOUT=%s\\nCACHE=%s\\nCONF=%s\\n' "$APP" "$OUT" "$CACHE" "$CONF"
-  printf 'PRESET=%s AUDIO=%s META=%s NOTIFY=%s JSON=%s\\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META" "$CLI_NOTIFY" "$CLI_JSON"
-  printf 'PROXY=%s COOKIES=%s RATE=%s JOBS=%s\\n' "${CLI_PROXY:+set}" "${CLI_COOKIES:+set}" "${CLI_RATE:-unlimited}" "$CLI_JOBS"
-  printf 'FRAGMENTS=%s MIN_FREE_MB=%s\\n' "$CONCURRENT_FRAGS" "$MIN_FREE_MB"
-  [ -f "$CONF" ] && { echo '--- config ---'; cat "$CONF"; } || echo 'Config chưa có.'
-}
-if [ -n "$SUBCMD" ]; then case "$SUBCMD" in batch) CLI_QUEUE="$1";; *) CLI_URL="$1";; esac; SUBCMD_DONE=1; else echo "Tham số không rõ: $1" >&2; usage; exit 2; fi;; esac; shift; done
+-h|--help) usage; exit 0;; *) if [ -n "$SUBCMD" ]; then case "$SUBCMD" in batch) CLI_QUEUE="$1";; *) CLI_URL="$1";; esac; SUBCMD_DONE=1; else echo "Tham số không rõ: $1" >&2; usage; exit 2; fi;; esac; shift; done
 if [ -n "$SUBCMD" ] || [ -n "$CLI_URL" ] || [ -n "$CLI_QUEUE" ] || [ "$CLI_STATS" = 1 ] || [ "$CLI_CLEANUP" = 1 ] || [ "$CLI_SELF_TEST" = 1 ]; then NON_INTERACTIVE=1; fi
 case "$LOG_FORMAT" in text|json) ;; *) echo 'log-format must be text or json' >&2; exit 2;; esac
 case "$CLI_PRESET" in best|1080p|720p|480p|worst|audio) ;; *) echo 'Invalid preset' >&2; exit 2;; esac
@@ -319,6 +275,49 @@ retry_failed(){
   mv "$tmp" "$FAILED_Q"
   echo "Thử lại: $ok thành công, $bad còn lỗi."
   [ "$bad" -eq 0 ]
+}
+validate_all(){
+  need_tools || return 1
+  local f n=0 ok=0 bad=0 old_audio="$CLI_AUDIO" old_preset="$CLI_PRESET"
+  while IFS= read -r -d '' f; do
+    n=$((n+1))
+    case "$f" in *.m4a|*.mp3|*.aac|*.flac) CLI_AUDIO=1; CLI_PRESET=audio;; *) CLI_AUDIO=0; CLI_PRESET=best;; esac
+    if validate_file "$f"; then ok=$((ok+1)); else bad=$((bad+1)); yellow "Không hợp lệ: $f"; fi
+  done < <(find "$OUT" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4a' -o -iname '*.mp3' -o -iname '*.aac' -o -iname '*.flac' \) -print0)
+  CLI_AUDIO="$old_audio"; CLI_PRESET="$old_preset"
+  echo "Đã kiểm tra $n file | hợp lệ $ok | lỗi $bad"; [ "$bad" -eq 0]
+}
+run_wizard(){
+  local v tmp
+  echo '=== WIZARD dowvideo V11.0 ==='
+  printf 'Output folder [%s]: ' "$OUT"; IFS= read -r v; [ -n "$v" ] && OUT="$v"
+  printf 'HLS fragments 4..16 [%s]: ' "$CONCURRENT_FRAGS"; IFS= read -r v
+  if [[ "$v" =~ ^[0-9]+$ ]]; then [ "$v" -lt 4 ] && v=4; [ "$v" -gt 16 ] && v=16; CONCURRENT_FRAGS="$v"; fi
+  printf 'Minimum free MB [%s]: ' "$MIN_FREE_MB"; IFS= read -r v; [[ "$v" =~ ^[0-9]+$ ]] && MIN_FREE_MB="$v"
+  printf 'Preset [best/1080p/720p/480p/worst/audio] [%s]: ' "$CLI_PRESET"; IFS= read -r v
+  case "$v" in best|1080p|720p|480p|worst|audio) CLI_PRESET="$v";; esac
+  printf 'Metadata [y/N]: '; IFS= read -r v; case "$v" in y|Y|yes) CLI_META=1;; n|N|no) CLI_META=0;; esac
+  printf 'Android notification [y/N]: '; IFS= read -r v; case "$v" in y|Y|yes) CLI_NOTIFY=1;; n|N|no) CLI_NOTIFY=0;; esac
+  mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
+  { printf '# dowvideo V11.0 config\\n'; printf 'DOWVIDEO_OUT=%q\\n' "$OUT"; printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\\n' "$CONCURRENT_FRAGS"; printf 'DOWVIDEO_MIN_FREE_MB=%q\\n' "$MIN_FREE_MB"; printf 'DOWVIDEO_DEFAULT_PRESET=%q\\n' "$CLI_PRESET"; printf 'DOWVIDEO_META=%q\\n' "$CLI_META"; printf 'DOWVIDEO_NOTIFY=%q\\n' "$CLI_NOTIFY"; } > "$tmp"
+  chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu cấu hình: $CONF"
+}
+self_test(){
+  local fail=0 tmp
+  for x in bash python curl; do command -v "$x" >/dev/null 2>&1 && green "[OK] $x" || { red "[FAIL] $x"; fail=1; }; done
+  tmp="$CACHE/selftest.$$"; mkdir -p "$tmp"
+  printf '%s\\n' '<video src="https://cdn.example.test/v.mp4"></video>' > "$tmp/test.html"
+  _extract "$tmp/test.html" "https://example.test/watch" "$tmp/out.tsv" >/dev/null 2>&1 && grep -q 'v.mp4' "$tmp/out.tsv" && green '[OK] X-RAY' || { red '[FAIL] X-RAY'; fail=1; }
+  printf abc > "$tmp/bad.mp4"
+  if command -v ffprobe >/dev/null 2>&1; then validate_file "$tmp/bad.mp4" && { red '[FAIL] validator accepted junk'; fail=1; } || green '[OK] validator rejects junk'; else yellow '[SKIP] ffprobe unavailable'; fi
+  rm -rf "$tmp"; [ "$fail" -eq 0 ] && green 'SELF-TEST PASS' || red 'SELF-TEST FAIL'; return "$fail"
+}
+show_current_settings(){
+  printf 'APP=%s\\nOUT=%s\\nCACHE=%s\\nCONF=%s\\n' "$APP" "$OUT" "$CACHE" "$CONF"
+  printf 'PRESET=%s AUDIO=%s META=%s NOTIFY=%s JSON=%s\\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META" "$CLI_NOTIFY" "$CLI_JSON"
+  printf 'PROXY=%s COOKIES=%s RATE=%s JOBS=%s\\n' "${CLI_PROXY:+set}" "${CLI_COOKIES:+set}" "${CLI_RATE:-unlimited}" "$CLI_JOBS"
+  printf 'FRAGMENTS=%s MIN_FREE_MB=%s\\n' "$CONCURRENT_FRAGS" "$MIN_FREE_MB"
+  [ -f "$CONF" ] && { echo '--- config ---'; cat "$CONF"; } || echo 'Config chưa có.'
 }
 if [ -n "$SUBCMD" ]; then
   case "$SUBCMD" in
