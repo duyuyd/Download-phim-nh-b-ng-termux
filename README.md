@@ -44,7 +44,7 @@ termux-setup-storage
 pkg update -y && pkg upgrade -y
 pkg install -y git bash curl python ffmpeg yt-dlp coreutils
 cd "$HOME"
-git clone --depth 1 --branch release/dowvideo-v12.0.0 https://github.com/duyuyd/Download-phim-nh-b-ng-termux.git dowvideo-v12
+git clone --depth 1 https://github.com/duyuyd/Download-phim-nh-b-ng-termux.git dowvideo-v12
 cd "$HOME/dowvideo-v12"
 bash -n dowvideo_v12_0.sh
 bash dowvideo_v12_0.sh self-test
