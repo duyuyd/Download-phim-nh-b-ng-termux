@@ -26,6 +26,7 @@ menu="$(printf '0\n' | TERM=xterm bash dowvideo_v12_0.sh 2>&1)"
 grep -q "D O W V I D E O" <<< "$menu"
 grep -q "SYSTEM STATUS" <<< "$menu"
 grep -q "LIBRARY & MAINTENANCE" <<< "$menu"
+if grep -Eq "─|◆|·|›" <<< "$menu"; then echo "Unsupported terminal glyph found"; exit 1; fi
 if grep -Eq "command not found|No such file or directory" <<< "$menu"; then
   printf '%s\n' "$menu"
   exit 1
