@@ -77,47 +77,15 @@ plugin_register(){ plugin_names+=("$1"); plugin_patterns+=("$2"); plugin_handler
 load_plugins(){ [ -d "$PLUGIN_DIR" ] || return; local f; for f in "$PLUGIN_DIR"/*.sh; do [ -f "$f" ] && . "$f"; done; }
 try_plugins(){ local url="$1" ref="$2" work="$3" i; [ "$DRY_RUN" = 0 ] || return 1; for i in "${!plugin_names[@]}"; do if [[ "$url" =~ ${plugin_patterns[$i]} ]]; then "${plugin_handlers[$i]}" "$url" "$ref" "$work" && return 0; fi; done; return 1; }
 load_plugins
-_extract(){ python - "$1" "$2" "$3" <<'PY'
-import sys,re,html
-from html.parser import HTMLParser
-from urllib.parse import urljoin,urlparse
-src,base,out=sys.argv[1:]; data=html.unescape(open(src,encoding='utf8',errors='ignore').read().replace('\\/','/'))
-class P(HTMLParser):
- def __init__(self): super().__init__(); self.r=[]
- def handle_starttag(self,t,attrs):
-  a=dict(attrs)
-  if t in ('video','source'):
-   for k in ('src','data-src','data-url','data-hls'):
-    if a.get(k): self.r.append(('MEDIA',a[k],'tag'))
-  if t=='iframe':
-   for k in ('src','data-src','data-lazy-src'):
-    if a.get(k): self.r.append(('IFRAME',a[k],'iframe'))
-  if t=='script' and a.get('src'): self.r.append(('SCRIPT',a['src'],'script'))
-  if t in ('a','link'):
-   for k in ('href','data-src'):
-    v=a.get(k,'')
-    if re.search(r'(?i)\.(m3u8|mpd|mp4|webm)(\?|$)|/player/|/embed/',v): self.r.append(('LINK',v,t))
-p=P(); p.feed(data); rows=p.r
-for typ,ext in [('HLS','m3u8'),('DASH','mpd'),('MEDIA','mp4|webm|m4v|mov'),('PLAYER','player|embed')]:
- pat=(r'''(?i)(?:https?:)?//[^\s"'<>]+?\.''' + ext + r'''(?:\?[^\s"'<>]*)?''') if typ!='PLAYER' else r'''(?i)(?:https?:)?//[^\s"'<>]+?/(?:player|embed)/[^\s"'<>]*'''
- rows += [(typ,u,'inline') for u in re.findall(pat,data)]
-seen=set(); outrows=[]
-for kind,raw,where in rows:
- u=urljoin(base,raw.strip().strip(" '\";,)]}")); pth=urlparse(u).path.lower()
- if urlparse(u).scheme not in ('http','https') or not u: continue
- status='CANDIDATE'
- if re.search(r'1s[_-]?blank|placeholder|blank[_-]?video|p2p-media-loader.*\.js',u,re.I): status='PLACEHOLDER - LOAI BO'
- elif pth.endswith('.m3u8'): status='HLS - CAN XAC MINH'; kind='HLS'
- elif pth.endswith('.mpd'): status='DASH - CAN XAC MINH'; kind='DASH'
- elif pth.endswith(('.mp4','.webm','.m4v','.mov')): status='MEDIA - CAN XAC MINH'; kind='MEDIA'
- key=(kind,u)
- if key not in seen: seen.add(key); outrows.append((status,kind,where,u))
-priority={'HLS':0,'DASH':1,'MEDIA':2,'IFRAME':3,'LINK':4,'PLAYER':5,'SCRIPT':6}; outrows.sort(key=lambda x:priority.get(x[1],7))
-with open(out,'w',encoding='utf8') as f:
- for x in outrows:f.write('\t'.join(x)+'\n')
-print('Ứng viên:',len(outrows))
-for i,x in enumerate(outrows,1):print(f'{i}. [{x[0]}] {x[1]} {x[3]}')
-PY
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+_extract(){
+  local analyzer="$SCRIPT_DIR/src/dowvideo/xray.py"
+  if [ ! -f "$analyzer" ]; then
+    red "Thiếu module X-RAY: $analyzer"
+    red "Hãy cài bằng cách clone đầy đủ repository theo README.md."
+    return 1
+  fi
+  python "$analyzer" "$1" "$2" "$3"
 }
 analyze_url(){ local page="$1"; save_page "$page"; echo '[1/3] Tải HTML công khai'; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$HTML" || return 1; echo '[2/3] Trích xuất'; _extract "$HTML" "$page" "$CANDIDATES" || return 1; echo '[3/3] Hoàn tất: '"$CANDIDATES"; }
 probe(){ local url="$1" ref="$2" kind="$3" body="$CACHE/probe.body" hdr="$CACHE/probe.hdr" code ctype; : > "$body"; : > "$hdr"; if [[ "$kind" == HLS || "$kind" == DASH ]]; then code=$(curl -LsS --compressed --max-time 20 --range 0-65535 -A "$(get_ua)" -e "$ref" -D "$hdr" -o "$body" -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; else code=$(curl -ILsS --max-time 15 -A "$(get_ua)" -e "$ref" -D "$hdr" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; fi; ctype=$(grep -i '^content-type:' "$hdr" | tail -1 | tr -d '\r'); echo "HTTP $code ${ctype:-}"; if head -c 8192 "$body" | grep -q '^#EXTM3U'; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if grep -Eqi '<MPD([ >])' "$body"; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if [[ "$code" == 2* ]] && [[ "$ctype" =~ (video/|octet-stream) ]]; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; return 1; }
