@@ -591,6 +591,74 @@ if [ "$NON_INTERACTIVE" = 1 ]; then
   exit $?
 }
 
+disk_free_mb(){
+  local k
+  k="$(df -Pk "$OUT" 2>/dev/null | awk 'NR==2 {print $4; exit}')"
+  case "$k" in ''|*[!0-9]*) printf '?';; *) awk -v k="$k" 'BEGIN{printf "%.0f",k/1024}';; esac
+}
+paint(){
+  local code="$1"; shift
+  if [ "$NO_COLOR" != 1 ] && [ -t 1 ] && [ "\${TERM:-dumb}" != dumb ]; then
+    printf '\033[%sm%s\033[0m' "$code" "$*"
+  else
+    printf '%s' "$*"
+  fi
+}
+term_width(){
+  local dims w
+  dims="$(stty size 2>/dev/null || true)"
+  w="\${dims##* }"
+  case "$w" in ''|*[!0-9]*) w="$(tput cols 2>/dev/null || true)";; esac
+  case "$w" in ''|*[!0-9]*) w=40;; esac
+  [ "$w" -gt 44 ] && w=44
+  [ "$w" -lt 32 ] && w=32
+  TERM_WIDTH="$w"
+}
+rule(){ printf '%*s\n' "$TERM_WIDTH" '' | tr ' ' '='; }
+heading(){ printf '\n'; paint '1;36' "== $1 =="; printf '\n'; }
+menu_item(){ printf '  '; paint '1;33' "$(printf '%02d' "$1")"; printf '  %s\n' "$2"; }
+menu_stats(){
+  local free n=0 ok=0 fail=0 bytes=0 failed=0
+  free="$(disk_free_mb)"
+  if [ -s "$HISTORY" ]; then
+    read -r n ok fail bytes < <(awk -F '\t' '{n++;b+=$5;if($4=="ok")o++;else f++}END{printf "%d %d %d %.2f",n+0,o+0,f+0,b/1073741824}' "$HISTORY")
+  fi
+  [ -f "$FAILED_Q" ] && failed="$(wc -l < "$FAILED_Q" | tr -d ' ')"
+  printf '  '; paint '36' '[*]'; printf '  '; paint '1' 'SYSTEM STATUS'; printf '\n'
+  printf '  Storage: %s MB free\n' "$free"
+  printf '  Downloads: %s  OK:%s  ERR:%s\n' "$n" "$ok" "$fail"
+  printf '  Failed queue: %s  HLS fragments: %s\n' "$failed" "$CONCURRENT_FRAGS"
+  printf '  Preset: %s  Audio:%s  Subs:%s  Chapters:%s\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_SUBS" "$CLI_CHAPTERS"
+  local short_out="$OUT"
+  short_out="\${short_out/#$HOME/~}"
+  [ "\${#short_out}" -gt 29 ] && short_out="...\${short_out: -26}"
+  printf '  Save: %s\n' "$short_out"
+  printf '  Adaptive: %s  Resume: %s  Meta: %s\n' "$ADAPTIVE_FRAGS" "$CLI_RESUME" "$CLI_META"
+  printf '  Downloaded: %s GB\n' "$bytes"
+}
+render_menu(){
+  term_width
+  if [ -t 1 ] && [ "\${TERM:-dumb}" != dumb ]; then printf '\033[H\033[2J'; fi
+  printf '\n'; rule; printf '\n'
+  paint '1;36' '       D O W V I D E O'; printf '\n'
+  paint '2;37' '          V14.0.0 / TERMUX'; printf '\n\n'
+  menu_stats; rule
+  heading '01 PHAN TICH'
+  menu_item 1 'X-RAY scan page'; menu_item 2 'Verify media candidate'; menu_item 10 'HTTP diagnostics'; menu_item 18 'URL type detector'; menu_item 26 'Redirect chain'
+  heading '02 DOWNLOAD'
+  menu_item 3 'AUTO analyze + download'; menu_item 4 'Verified HLS / DASH'; menu_item 5 'yt-dlp formats'; menu_item 11 'Batch queue (resume)'
+  menu_item 27 'Plan only'; menu_item 28 'Resume queue status'; menu_item 29 'Watch URL'
+  heading '03 LIBRARY & MAINTENANCE'
+  menu_item 8 'URL candidate report'; menu_item 12 'Download history'; menu_item 13 'Statistics'; menu_item 14 'Clean old cache'; menu_item 16 'Validate files'; menu_item 17 'Retry failed URLs'
+  heading '04 TOOLS & DIAGNOSTICS'
+  menu_item 6 'Check required tools'; menu_item 7 'Update Termux tools'; menu_item 9 'Optional tools'; menu_item 15 'System doctor'; menu_item 24 'Self-test'
+  heading '05 PREFERENCES'
+  menu_item 19 'Quality preset'; menu_item 20 'Audio-only toggle'; menu_item 21 'Metadata toggle'; menu_item 22 'Android notification'; menu_item 23 'Setup wizard'; menu_item 25 'View configuration'
+  menu_item 30 'Subtitles toggle'; menu_item 31 'Chapters toggle'; menu_item 32 'Resume toggle'; menu_item 33 'Adaptive fragments toggle'
+  rule; printf '  '; paint '1;32' '00'; printf '  Exit\n'; rule
+  printf '\n  '; paint '1;36' 'SELECT'; printf '  [00-33] > '
+}
+
 analyze_page(){ need_tools || return; ask_url && analyze_url "$INPUT_URL"; }
 show_menu(){
   local choice
@@ -616,7 +684,7 @@ show_menu(){
       29) [ "$CLI_SUBS" = 1 ] && CLI_SUBS=0 || CLI_SUBS=1; echo "Subtitles=$CLI_SUBS"; pause;;
       30) [ "$CLI_CHAPTERS" = 1 ] && CLI_CHAPTERS=0 || CLI_CHAPTERS=1; echo "Chapters=$CLI_CHAPTERS"; pause;;
       31) [ "$CLI_RESUME" = 1 ] && CLI_RESUME=0 || CLI_RESUME=1; echo "Resume=$CLI_RESUME"; pause;;
-      32) [ "$ADAPTIVE_FRAGS" = 1 ] && ADAPTIVE_FRAGS=0 || ADAPTIVE_FRAGS=1; echo "Adaptive=$ADAPTIVE_FRAGS"; pause;;
+      33) [ "$ADAPTIVE_FRAGS" = 1 ] && ADAPTIVE_FRAGS=0 || ADAPTIVE_FRAGS=1; echo "Adaptive=$ADAPTIVE_FRAGS"; pause;;
       00|0) exit 0;; *) red 'Lựa chọn không hợp lệ.'; sleep 1;;
     esac
   done
