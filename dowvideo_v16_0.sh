@@ -230,7 +230,7 @@ $(tail -c 65536 "$headers" 2>/dev/null)"
   if grep -Eiq 'captcha|verify you are human|human verification|hcaptcha|recaptcha|turnstile' <<< "$combined"; then
     BLOCK_KIND='CAPTCHA'
     BLOCK_MESSAGE='Nguồn yêu cầu CAPTCHA. Hãy xác minh trực tiếp trên trang chính thức; DowVideo không giải hoặc vượt CAPTCHA.'
-  elif grep -Eiq 'widevine|playready|fairplay|encrypted.?media|content.?protection|drm|license acquisition|license server|pssh' <<< "$combined"; then
+  elif grep -Eiq 'widevine|playready|fairplay|encrypted.?media|content.?protection|drm|license acquisition|license server|pssh|<ContentProtection|cenc:pssh|SAMPLE-AES|KEYFORMAT="com\.apple\.streamingkeydelivery"' <<< "$combined"; then
     BLOCK_KIND='DRM'
     BLOCK_MESSAGE='Nguồn có dấu hiệu bảo vệ DRM. Hãy dùng ứng dụng/trình phát chính thức được cấp quyền; DowVideo không gỡ DRM.'
   elif grep -Eiq 'sign[ -]?in required|log[ -]?in required|authentication required|unauthorized|session expired|account required|members only' <<< "$combined" || [ "$code" = 401 ]; then
@@ -251,8 +251,32 @@ valid_url(){ case "${1:-}" in http://*|https://*) return 0;; *) return 1;; esac;
 ask_url(){ if [ "$NON_INTERACTIVE" = 1 ] && [ -n "$CLI_URL" ]; then INPUT_URL="$CLI_URL"; else printf 'Dán URL: '; IFS= read -r INPUT_URL; fi; valid_url "$INPUT_URL" || { red 'URL không hợp lệ.'; return 1; }; }
 get_ua(){ local n=${#UA_POOL[@]}; printf '%s' "${UA_POOL[$((UA_IDX%n))]}"; UA_IDX=$((UA_IDX+1)); }
 save_page(){ PAGE_URL="$1"; printf '%s\n' "$1" > "$CACHE/page_url.txt"; }
-record(){ printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds 2>/dev/null)" "${1//$'\t'/ }" "${2//$'\t'/ }" "$3" "${4:-0}" "${5:-0}" >> "$HISTORY"; }
-record_failed(){ printf '%s\t%s\t%s\n' "$(date -Iseconds 2>/dev/null)" "$1" "$2" >> "$FAILED_Q"; }
+append_row(){
+  local target="$1" row="$2"
+  mkdir -p "$(dirname "$target")" 2>/dev/null || return 1
+  if [ "$USE_FLOCK" = 1 ] && command -v flock >/dev/null 2>&1; then
+    ( flock -x 9 || exit 1; printf '%s\n' "$row" >> "$target" ) 9>"$target.lock"
+  else
+    printf '%s\n' "$row" >> "$target"
+  fi
+}
+record(){
+  local url="$1" out="$2" status="$3" size="$4" dur="$5"
+  [ -n "$size" ] || size=0
+  [ -n "$dur" ] || dur=0
+  url="$(printf '%s' "$url" | tr '\t\r\n' '   ')"
+  out="$(printf '%s' "$out" | tr '\t\r\n' '   ')"
+  append_row "$HISTORY" "$(printf '%s\t%s\t%s\t%s\t%s\t%s' "$(now_iso)" "$url" "$out" "$status" "$size" "$dur")"
+  log "$status $url -> $out"
+}
+record_failed(){
+  [ "$SUPPRESS_FAILED" = 1 ] && return 0
+  local url="$1" reason="$2"
+  [ -n "$reason" ] || reason=unknown
+  url="$(printf '%s' "$url" | tr '\t\r\n' '   ')"
+  reason="$(printf '%s' "$reason" | tr '\t\r\n' '   ')"
+  append_row "$FAILED_Q" "$(printf '%s\t%s\t%s' "$(now_iso)" "$url" "$reason")"
+}
 need_tools(){ local x miss=(); for x in curl python yt-dlp ffmpeg ffprobe; do command -v "$x" >/dev/null 2>&1 || miss+=("$x"); done; if ((${#miss[@]})); then command -v pkg >/dev/null 2>&1 || { red 'Cần Termux pkg.'; return 1; }; pkg install -y curl python ffmpeg yt-dlp coreutils || return 1; fi; }
 check_disk(){ local a; a=$(df -m "$OUT" 2>/dev/null | awk 'NR==2{print $4}'); [ -z "$a" ] || [ "$a" -ge "$MIN_FREE_MB" ] || { red "Còn ${a}MB, cần ${MIN_FREE_MB}MB."; return 1; }; }
 cleanup_cache(){ find "$CACHE/jobs" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null; find "$CACHE" -maxdepth 1 -type f -mtime +7 ! -name history.tsv ! -name fingerprints.tsv -delete 2>/dev/null; green 'Đã dọn cache cũ hơn 7 ngày.'; }
@@ -304,7 +328,22 @@ verify_candidate(){ [ -s "$CANDIDATES" ] || { red 'Chạy mục 1 trước.'; re
 fingerprint(){ local f="$1" s h t; s=$(wc -c < "$f"|tr -d ' '); h=$(head -c 1048576 "$f"|sha256sum|awk '{print $1}'); t=$(tail -c 1048576 "$f"|sha256sum|awk '{print $1}'); printf '%s:%s:%s' "$s" "$h" "$t"; }
 validate_file(){ local f="$1" s d v; [ -s "$f" ] || return 1; s=$(wc -c < "$f"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" 2>/dev/null|head -1); if [ "$CLI_AUDIO" = 1 ] || [ "$CLI_PRESET" = audio ]; then v=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null|head -1); else v=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null|head -1); fi; [ -n "$v" ] && [ -n "$d" ] && [ "$s" -ge "$MIN_SIZE" ] && awk -v d="$d" -v m="$MIN_DURATION" 'BEGIN{exit !(d>=m)}'; }
 unique_dest(){ local stem="$1" ext="$2" n=0 p; while :; do p="$OUT/$stem${n:+_$n}.$ext"; [ -e "$p" ] || { printf '%s' "$p"; return; }; n=$((n+1)); done; }
-move_valid(){ local work="$1" src="$2" f dest fp; while IFS= read -r -d '' f; do if validate_file "$f"; then fp=$(fingerprint "$f"); if grep -Fq "$fp" "$FP_FILE" 2>/dev/null; then yellow 'Fingerprint đã từng xuất hiện; vẫn giữ bản tải mới để tránh xóa nhầm.'; fi; dest=$(unique_dest "$(basename "${f%.*}")" "${f##*.}"); mv "$f" "$dest" || return 1; printf '%s\t%s\n' "$fp" "$dest" >> "$FP_FILE"; local s d; s=$(wc -c < "$dest"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$dest" 2>/dev/null|head -1); record "$src" "$dest" ok "$s" "$d"; if [ "$CLI_META" = 1 ]; then local info="${f%.*}.info.json" target="${dest%.*}.info.json"; [ -f "$info" ] && mv "$info" "$target"; fi; green "Đã lưu video hợp lệ: $dest"; report_success "$src" "$dest"; return 0; fi; yellow "Loại tệp không hợp lệ: $(basename "$f")"; rm -f "$f"; done < <(find "$work" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.ts' -o -iname '*.m4a' -o -iname '*.mp3' \) -print0); return 1; }
+move_valid_unlocked(){ local work="$1" src="$2" f dest fp; while IFS= read -r -d '' f; do if validate_file "$f"; then fp=$(fingerprint "$f"); if grep -Fq "$fp" "$FP_FILE" 2>/dev/null; then yellow 'Fingerprint đã từng xuất hiện; vẫn giữ bản tải mới để tránh xóa nhầm.'; fi; dest=$(unique_dest "$(basename "${f%.*}")" "${f##*.}"); mv "$f" "$dest" || return 1; append_row "$FP_FILE" "$(printf '%s\t%s' "$fp" "$dest")"; local s d; s=$(wc -c < "$dest"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$dest" 2>/dev/null|head -1); record "$src" "$dest" ok "$s" "$d"; if [ "$CLI_META" = 1 ]; then local info="${f%.*}.info.json" target="${dest%.*}.info.json"; [ -f "$info" ] && mv "$info" "$target"; fi; green "Đã lưu video hợp lệ: $dest"; report_success "$src" "$dest"; return 0; fi; yellow "Loại tệp không hợp lệ: $(basename "$f")"; rm -f "$f"; done < <(find "$work" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.ts' -o -iname '*.m4a' -o -iname '*.mp3' \) -print0); return 1; }
+move_valid(){
+  if [ "$USE_FLOCK" = 1 ] && command -v flock >/dev/null 2>&1; then
+    (
+      exec 9>"$OUT/.dowvideo-output.lock"
+      flock -x 9 || exit 1
+      move_valid_unlocked "$@"
+    )
+  else
+    if [ "$USE_FLOCK" = 1 ] && [ "$LOCK_WARNED" = 0 ]; then
+      yellow 'flock chưa có; cần cài util-linux để khóa ghi liên tiến trình.'
+      LOCK_WARNED=1
+    fi
+    move_valid_unlocked "$@"
+  fi
+}
 format_selector(){
   case "$CLI_PRESET" in
     best) printf 'bv*+ba/b';;
@@ -316,15 +355,34 @@ format_selector(){
   esac
 }
 adaptive_fragments(){
-  local url="$1" elapsed
-  [ "$ADAPTIVE_FRAGS" = 1 ] || { printf '%s' "$CONCURRENT_FRAGS"; return 0; }
-  # Measure time-to-first-byte against the actual source, not an unrelated host.
-  elapsed="$(curl -L -sS --range 0-4095 --max-filesize 65536 -o /dev/null -w '%{time_starttransfer}' --max-time 8 "$url" 2>/dev/null)" || elapsed=''
+  local url="$1" result speed elapsed half
+  [ "$ADAPTIVE_FRAGS" = 0 ] && { printf '%s' "$CONCURRENT_FRAGS"; return 0; }
+  pick_ua
+  if [ "$ADAPTIVE_FRAGS" = 2 ]; then
+    local -a probe_args=(-L -sS --range 0-131071 --max-filesize 262144 --max-time 10 -A "$UA" -o /dev/null -w '%{speed_download}|%{time_total}')
+    [ -n "$CLI_PROXY" ] && probe_args+=(--proxy "$CLI_PROXY")
+    [ -n "$CLI_COOKIES" ] && probe_args+=(--cookie "$CLI_COOKIES")
+    result="$(curl "\${probe_args[@]}" "$url" 2>/dev/null)" || result=''
+    speed="\${result%%|*}"; elapsed="\${result#*|}"
+    case "$speed:$elapsed" in *[!0-9.:]*|:*) printf '%s' "$CONCURRENT_FRAGS"; return 0;; esac
+    if awk -v s="$speed" -v t="$elapsed" 'BEGIN{exit !((s+0)<512000 || (t+0)>4.0)}'; then
+      printf '4'
+    elif awk -v s="$speed" -v t="$elapsed" 'BEGIN{exit !((s+0)<2048000 || (t+0)>2.0)}'; then
+      half=$((CONCURRENT_FRAGS / 2)); [ "$half" -lt 4 ] && half=4; printf '%s' "$half"
+    else
+      printf '%s' "$CONCURRENT_FRAGS"
+    fi
+    return 0
+  fi
+  local -a probe_args=(-L -sS --range 0-4095 --max-filesize 65536 --max-time 8 -A "$UA" -o /dev/null -w '%{time_starttransfer}')
+  [ -n "$CLI_PROXY" ] && probe_args+=(--proxy "$CLI_PROXY")
+  [ -n "$CLI_COOKIES" ] && probe_args+=(--cookie "$CLI_COOKIES")
+  elapsed="$(curl "\${probe_args[@]}" "$url" 2>/dev/null)" || elapsed=''
   case "$elapsed" in ''|*[!0-9.]*) printf '%s' "$CONCURRENT_FRAGS"; return 0;; esac
   if awk -v t="$elapsed" 'BEGIN{exit !(t>4.0)}'; then
     printf '4'
   elif awk -v t="$elapsed" 'BEGIN{exit !(t>2.0)}'; then
-    local half=$((CONCURRENT_FRAGS/2)); [ "$half" -lt 4 ] && half=4; printf '%s' "$half"
+    half=$((CONCURRENT_FRAGS / 2)); [ "$half" -lt 4 ] && half=4; printf '%s' "$half"
   else
     printf '%s' "$CONCURRENT_FRAGS"
   fi
