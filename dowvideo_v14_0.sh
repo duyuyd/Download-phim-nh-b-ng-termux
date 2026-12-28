@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# dowvideo V14.0.1
+# dowvideo V14.0.2
 # Public/authorized media downloader for Termux.
 # No CAPTCHA, DRM, login, or access-control bypass.
 set -u
 umask 077
-APP='dowvideo V14.0.1'
+APP='dowvideo V14.0.2'
 CACHE="${DOWVIDEO_CACHE:-$HOME/.cache/dowvideo}"
 BASE="${DOWVIDEO_BASE:-$HOME/downloads}"
 OUT="${DOWVIDEO_OUT:-$HOME/storage/downloads}"
@@ -25,7 +25,7 @@ UA_POOL=(
 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36')
 usage(){
 cat <<'HELP'
-dowvideo V14.0.1 - Termux Media Manager
+dowvideo V14.0.2 - Termux Media Manager
 
 CÁCH DÙNG:
   bash dowvideo_v14_0.sh                    Mở menu
@@ -37,10 +37,11 @@ CÁCH DÙNG:
   bash dowvideo_v14_0.sh plan URL           Xem kế hoạch, không tải
   bash dowvideo_v14_0.sh resume             Xem queue có thể tiếp tục
   bash dowvideo_v14_0.sh doctor             Kiểm tra môi trường
+  bash dowvideo_v14_0.sh install-optional   Cài Node, Chromium, N_m3u8DL-RE
   bash dowvideo_v14_0.sh self-test          Kiểm tra chức năng
   bash dowvideo_v14_0.sh validate-all      Kiểm tra tệp bằng FFprobe
   bash dowvideo_v14_0.sh retry-failed       Thử lại URL lỗi
-  bash dowvideo_v14_0.sh stats|cleanup|wizard|url-type URL
+  bash dowvideo_v14_0.sh stats|cleanup|wizard|url-type|install-optional
 
 TÙY CHỌN:
   --preset best|1080p|720p|480p|worst|audio
@@ -65,7 +66,7 @@ HELP
 # Parse command and arguments once; watch positional arguments are captured here.
 if [ "$#" -gt 0 ]; then
   case "$1" in
-    inspect|fetch|batch|doctor|validate-all|retry-failed|url-type|stats|cleanup|wizard|self-test|watch|plan|resume|queue-check)
+    inspect|fetch|batch|doctor|validate-all|retry-failed|url-type|stats|cleanup|wizard|self-test|watch|plan|resume|queue-check|install-optional)
       SUBCMD="$1"; shift;;
   esac
 fi
@@ -334,17 +335,128 @@ check_tools(){
   [ "$missing" -eq 0 ] && green 'Đã đủ công cụ bắt buộc.' || yellow 'Chọn mục 07 để cài/cập nhật các gói cơ bản.'
 }
 check_optional_tools(){
-  local x found=0
-  echo '=== Công cụ TÙY CHỌN (không bắt buộc) ==='
-  for x in aria2c chromium chromium-browser N_m3u8DL-RE node termux-notification; do
+  local found=0 browser=''
+  echo '=== CÔNG CỤ TÙY CHỌN ==='
+  for x in aria2c node N_m3u8DL-RE termux-notification; do
     if command -v "$x" >/dev/null 2>&1; then
-      green "[CÓ] $x: $(command -v "$x")"
-      found=1
+      green "[CÓ] $x: $(command -v "$x")"; found=1
     else
       yellow "[CHƯA CÀI] $x"
     fi
   done
-  [ "$found" -eq 1 ] || yellow 'Không có công cụ tùy chọn; DowVideo vẫn chạy với bộ công cụ bắt buộc.'
+  browser="$(command -v chromium-browser 2>/dev/null || command -v chromium 2>/dev/null || true)"
+  if [ -n "$browser" ]; then
+    green "[CÓ] Chromium: $browser (chromium/chromium-browser dùng chung)"
+  else
+    yellow '[CHƯA CÀI] Chromium (cung cấp lệnh chromium-browser)'
+  fi
+  [ "$found" -gt 0 ] || yellow 'Các công cụ tùy chọn còn thiếu sẽ được cài ở mục 34.'
+}
+install_nodejs(){
+  command -v node >/dev/null 2>&1 && { green "Node.js đã có: $(node --version 2>/dev/null)"; return 0; }
+  pkg install -y nodejs-lts || return 1
+  command -v node >/dev/null 2>&1 || { red 'Cài Node.js xong nhưng không tìm thấy lệnh node.'; return 1; }
+  green "Node.js: $(node --version 2>/dev/null)"
+}
+install_chromium(){
+  local browser
+  browser="$(command -v chromium-browser 2>/dev/null || command -v chromium 2>/dev/null || true)"
+  [ -n "$browser" ] && { green "Chromium đã có: $browser"; return 0; }
+  yellow 'Chromium cần kho X11 của Termux và dung lượng cài đặt lớn.'
+  pkg install -y x11-repo || return 1
+  pkg update -y || return 1
+  pkg install -y chromium || return 1
+  browser="$(command -v chromium-browser 2>/dev/null || command -v chromium 2>/dev/null || true)"
+  [ -n "$browser" ] || { red 'Gói Chromium cài xong nhưng chưa tìm thấy lệnh chạy.'; return 1; }
+  green "Chromium: $browser"
+}
+install_nm3u8dlre(){
+  local machine asset_key api_json asset_url work archive found install_dir wrapper
+  command -v N_m3u8DL-RE >/dev/null 2>&1 && {
+    green 'N_m3u8DL-RE đã có.'
+    return 0
+  }
+  machine="$(uname -m 2>/dev/null || true)"
+  case "$machine" in
+    aarch64|arm64) asset_key='android-bionic-arm64';;
+    x86_64|amd64) asset_key='android-bionic-x64';;
+    *) red "N_m3u8DL-RE không có gói Android Bionic cho kiến trúc: $machine"; return 1;;
+  esac
+  pkg install -y openssl || return 1
+  api_json="$CACHE/nm3u8-release.json"
+  curl -fLsS --retry 3 --connect-timeout 15 --max-time 60 \
+    -H 'Accept: application/vnd.github+json' \
+    'https://api.github.com/repos/nilaoda/N_m3u8DL-RE/releases/latest' -o "$api_json" || {
+      red 'Không lấy được danh sách release N_m3u8DL-RE từ GitHub.'
+      return 1
+    }
+  asset_url="$(python - "$api_json" "$asset_key" <<'PY'
+import json,sys
+try:
+    data=json.load(open(sys.argv[1],encoding='utf-8'))
+    key=sys.argv[2]
+    assets=data.get('assets',[])
+    candidates=[a for a in assets if key in a.get('name','') and a.get('name','').endswith(('.tar.gz','.tgz','.zip'))]
+    candidates.sort(key=lambda a: (not a['name'].endswith(('.tar.gz','.tgz')), a['name']))
+    print(candidates[0]['browser_download_url'] if candidates else '')
+except Exception:
+    print('')
+PY
+)"
+  [ -n "$asset_url" ] || { red "Release mới nhất không có asset $asset_key."; return 1; }
+  work="$(mktemp -d "$CACHE/nm3u8.XXXXXX")" || return 1
+  mkdir -p "$work/extract"
+  archive="$work/$(basename "${asset_url%%\?*}")"
+  if ! curl -fL --retry 3 --connect-timeout 15 --max-time 300 "$asset_url" -o "$archive"; then
+    rm -rf "$work"; red 'Tải N_m3u8DL-RE thất bại.'; return 1
+  fi
+  case "$archive" in
+    *.tar.gz|*.tgz) tar -xzf "$archive" -C "$work/extract" || { rm -rf "$work"; return 1; };;
+    *.zip)
+      command -v unzip >/dev/null 2>&1 || pkg install -y unzip || { rm -rf "$work"; return 1; }
+      unzip -q "$archive" -d "$work/extract" || { rm -rf "$work"; return 1; };;
+    *) rm -rf "$work"; red 'Định dạng N_m3u8DL-RE không được hỗ trợ.'; return 1;;
+  esac
+  found="$(find "$work/extract" -type f -name N_m3u8DL-RE -print -quit)"
+  [ -n "$found" ] || { rm -rf "$work"; red 'Không tìm thấy binary N_m3u8DL-RE trong gói.'; return 1; }
+  install_dir="$PREFIX/lib/dowvideo-nm3u8dlre"
+  mkdir -p "$install_dir" "$PREFIX/bin" || { rm -rf "$work"; return 1; }
+  cp -a "$(dirname "$found")/." "$install_dir/" || { rm -rf "$work"; return 1; }
+  chmod 755 "$install_dir/N_m3u8DL-RE"
+  wrapper="$PREFIX/bin/N_m3u8DL-RE"
+  cat > "$wrapper" <<'SH'
+#!/data/data/com.termux/files/usr/bin/sh
+PFX="${PREFIX:-/data/data/com.termux/files/usr}"
+export LD_LIBRARY_PATH="$PFX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$PFX/lib/dowvideo-nm3u8dlre/N_m3u8DL-RE" "$@"
+SH
+  chmod 755 "$wrapper"
+  rm -rf "$work"
+  if "$wrapper" --help >/dev/null 2>&1; then
+    green 'N_m3u8DL-RE đã cài và chạy thử --help thành công.'
+  else
+    red 'Binary đã cài nhưng kiểm tra khởi động thất bại; xem mục 15 Doctor và lỗi thư viện.'
+    return 1
+  fi
+}
+install_optional_tools(){
+  command -v pkg >/dev/null 2>&1 || { red 'Chỉ hỗ trợ cài công cụ tự động trong Termux.'; return 1; }
+  [ -n "${PREFIX:-}" ] || { red 'Không xác định được PREFIX của Termux.'; return 1; }
+  local failed=0
+  echo '=== CÀI TOÀN BỘ CÔNG CỤ TÙY CHỌN CÒN THIẾU ==='
+  echo 'Node.js LTS + Chromium (X11) + N_m3u8DL-RE Android Bionic'
+  pkg update -y || return 1
+  install_nodejs || failed=1
+  install_chromium || failed=1
+  install_nm3u8dlre || failed=1
+  echo
+  check_optional_tools
+  if [ "$failed" = 0 ]; then
+    green 'Hoàn tất cài đặt các công cụ còn thiếu.'
+    return 0
+  fi
+  yellow 'Một số công cụ chưa cài được. Công cụ đã cài thành công vẫn được giữ lại; xem lỗi phía trên.'
+  return 1
 }
 update_tools(){ pkg update -y && pkg upgrade -y && pkg install -y curl python ffmpeg yt-dlp; }
 show_report(){ [ -s "$CANDIDATES" ] && cat "$CANDIDATES" || yellow 'Chưa có báo cáo.'; }
@@ -447,11 +559,11 @@ print(json.dumps({"time":datetime.datetime.now().astimezone().isoformat(),"statu
 PY
   fi
   if [ "$CLI_NOTIFY" = 1 ] && command -v termux-notification >/dev/null 2>&1; then
-    termux-notification --title "dowvideo V14.0.1" --content "$(basename "$output")" 2>/dev/null || true
+    termux-notification --title "dowvideo V14.0.2" --content "$(basename "$output")" 2>/dev/null || true
   fi
 }
 doctor(){
-  echo "dowvideo V14.0.1 doctor"
+  echo "dowvideo V14.0.2 doctor"
   local x
   for x in bash curl python yt-dlp ffmpeg ffprobe sha256sum; do
     command -v "$x" >/dev/null 2>&1 && echo "[OK] $x: $(command -v "$x")" || echo "[MISSING] $x"
@@ -517,7 +629,7 @@ run_wizard(){
   case "$v" in y|Y|yes|YES) CLI_RESUME=1;; n|N|no|NO) CLI_RESUME=0;; esac
   mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
   {
-    printf '# dowvideo V14.0.1 config\n'
+    printf '# dowvideo V14.0.2 config\n'
     printf 'DOWVIDEO_OUT=%q\n' "$OUT"
     printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\n' "$CONCURRENT_FRAGS"
     printf 'DOWVIDEO_ADAPTIVE_FRAGS=%q\n' "$ADAPTIVE_FRAGS"
@@ -563,7 +675,7 @@ trace_redirects(){
 }
 print_plan(){
   local url="$1"
-  echo "=== DOWVIDEO V14.0.1 PLAN ==="
+  echo "=== DOWVIDEO V14.0.2 PLAN ==="
   printf 'URL: %s\nOutput: %s\nPreset: %s\nAudio-only: %s\nSubs: %s\nChapters: %s\n' "$url" "$OUT" "$CLI_PRESET" "$CLI_AUDIO" "$CLI_SUBS" "$CLI_CHAPTERS"
   printf 'Fragments: %s (adaptive=%s)\nRetries: %s\nResume: %s\nRate: %s\n' "$CONCURRENT_FRAGS" "$ADAPTIVE_FRAGS" "$MAX_RETRIES" "$CLI_RESUME" "${CLI_RATE:-unlimited}"
   echo 'Flow: yt-dlp direct -> X-RAY HTML/iframe -> verified source -> yt-dlp/FFmpeg.'
@@ -623,6 +735,7 @@ if [ -n "$SUBCMD" ]; then
     watch) valid_url "$CLI_URL" || { red 'Cần URL hợp lệ.'; exit 2; }; need_tools || exit 1; watch_url "$CLI_URL"; exit $?;;
     plan) valid_url "$CLI_URL" || { red 'Cần URL hợp lệ.'; exit 2; }; print_plan "$CLI_URL"; exit 0;;
     resume) resume_queue; exit 0;;
+    install-optional) install_optional_tools; exit $?;;
   esac
 fi
 if [ "$NON_INTERACTIVE" = 1 ]; then
@@ -690,7 +803,7 @@ render_menu(){
   if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then printf '\033[H\033[2J'; fi
   printf '\n'; rule; printf '\n'
   paint '1;36' '       D O W V I D E O'; printf '\n'
-  paint '2;37' '          V14.0.1 / TERMUX'; printf '\n\n'
+  paint '2;37' '          V14.0.2 / TERMUX'; printf '\n\n'
   menu_stats; rule
   heading '01 PHAN TICH'
   menu_item 1 'X-RAY scan page'; menu_item 2 'Verify media candidate'; menu_item 10 'HTTP diagnostics'; menu_item 18 'URL type detector'; menu_item 26 'Redirect chain'
@@ -703,9 +816,9 @@ render_menu(){
   menu_item 6 'Check required tools'; menu_item 7 'Update Termux tools'; menu_item 9 'Optional tools'; menu_item 15 'System doctor'; menu_item 24 'Self-test'
   heading '05 PREFERENCES'
   menu_item 19 'Quality preset'; menu_item 20 'Audio-only toggle'; menu_item 21 'Metadata toggle'; menu_item 22 'Android notification'; menu_item 23 'Setup wizard'; menu_item 25 'View configuration'
-  menu_item 30 'Subtitles toggle'; menu_item 31 'Chapters toggle'; menu_item 32 'Resume toggle'; menu_item 33 'Adaptive fragments toggle'
+  menu_item 30 'Subtitles toggle'; menu_item 31 'Chapters toggle'; menu_item 32 'Resume toggle'; menu_item 33 'Adaptive fragments toggle'; menu_item 34 'Install missing optional tools'
   rule; printf '  '; paint '1;32' '00'; printf '  Exit\n'; rule
-  printf '\n  '; paint '1;36' 'SELECT'; printf '  [00-33] > '
+  printf '\n  '; paint '1;36' 'SELECT'; printf '  [00-34] > '
 }
 
 analyze_page(){ need_tools || return; ask_url && analyze_url "$INPUT_URL"; }
@@ -735,6 +848,7 @@ show_menu(){
       31) [ "$CLI_CHAPTERS" = 1 ] && CLI_CHAPTERS=0 || CLI_CHAPTERS=1; echo "Chapters=$CLI_CHAPTERS"; pause;;
       32) [ "$CLI_RESUME" = 1 ] && CLI_RESUME=0 || CLI_RESUME=1; echo "Resume=$CLI_RESUME"; pause;;
       33) [ "$ADAPTIVE_FRAGS" = 1 ] && ADAPTIVE_FRAGS=0 || ADAPTIVE_FRAGS=1; echo "Adaptive=$ADAPTIVE_FRAGS"; pause;;
+      34) install_optional_tools; pause;;
       00|0) exit 0;; *) red 'Lựa chọn không hợp lệ.'; sleep 1;;
     esac
   done
