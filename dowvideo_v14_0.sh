@@ -164,7 +164,7 @@ mkdir -p "$OUT" "$CACHE/jobs" "$(dirname "$FAILED_Q")"
 HTML="$CACHE/page.html" CANDIDATES="$CACHE/candidates.tsv" VERIFIED="$CACHE/verified_url.txt" VERIFIED_REF="$CACHE/verified_referer.txt"
 [ -s "$CACHE/page_url.txt" ] && PAGE_URL="$(head -n1 "$CACHE/page_url.txt")"
 if [ -n "$CLI_PROXY" ]; then export HTTP_PROXY="$CLI_PROXY" HTTPS_PROXY="$CLI_PROXY" http_proxy="$CLI_PROXY" https_proxy="$CLI_PROXY"; fi
-if [ -t 1 ] && [ "$NO_COLOR" != 1 ] && [ "\${TERM:-dumb}" != dumb ]; then
+if [ -t 1 ] && [ "$NO_COLOR" != 1 ] && [ "${TERM:-dumb}" != dumb ]; then
   red(){ printf '\033[31m%s\033[0m\n' "$*" >&2; }
   green(){ printf '\033[32m%s\033[0m\n' "$*"; }
   yellow(){ printf '\033[33m%s\033[0m\n' "$*"; }
@@ -306,7 +306,7 @@ ffmpeg_download(){
   return "$rc"
 }
 auto_scan(){ local page="$1" cand="$CACHE/auto.tsv" extra="$CACHE/extra.tsv" status kind where url depth=0; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$CACHE/auto.html" || return 1; _extract "$CACHE/auto.html" "$page" "$cand" >/dev/null || return 1; while [ "$depth" -lt "$IFRAME_MAX_DEPTH" ]; do depth=$((depth+1)); while IFS=$'\t' read -r status kind where url; do [[ "$kind" == IFRAME || "$kind" == PLAYER ]] || continue; curl -fLsS --max-time 15 -A "$(get_ua)" -e "$page" "$url" -o "$CACHE/nested.html" 2>/dev/null || continue; _extract "$CACHE/nested.html" "$url" "$extra" >/dev/null 2>&1 || true; [ -s "$extra" ] && cat "$extra" >> "$cand"; done < "$cand"; done; awk -F '\t' '!seen[$4]++' "$cand" > "$CACHE/auto.unique"; mv "$CACHE/auto.unique" "$cand"; local count=0; while IFS=$'\t' read -r status kind where url; do [[ "$status" == PLACEHOLDER* ]] && continue; count=$((count+1)); [ "$count" -le "$MAX_CANDIDATES_TO_TRY" ] || break; case "$kind" in HLS|DASH|MEDIA) if probe "$url" "$page" "$kind"; then ytdlp_download "$url" "$page" && return 0; [[ "$kind" == HLS || "$kind" == DASH ]] && ffmpeg_download "$url" "$page" && return 0; fi;; IFRAME|PLAYER|LINK) ytdlp_download "$url" "$page" && return 0;; esac; done < "$cand"; return 1; }
-auto_download(){ local page="$1"; save_page "$page"; if [ "$DRY_RUN" = 1 ]; then analyze_url "$page"; return $?; fi; local work="$CACHE/plugin_$"; mkdir -p "$work"; try_plugins "$page" "$page" "$work" && move_valid "$work" "$page" && return 0; ytdlp_download "$page" "$page" && return 0; auto_scan "$page"; local rc=$?; [ "$rc" -eq 0 ] || [ "$SUPPRESS_FAILED" = 1 ] || record_failed "$page" no_valid_media; return "$rc"; }
+auto_download(){ local page="$1"; save_page "$page"; if [ "$DRY_RUN" = 1 ]; then analyze_url "$page"; return $?; fi; local work="$CACHE/plugin_$$"; mkdir -p "$work"; try_plugins "$page" "$page" "$work" && move_valid "$work" "$page" && return 0; ytdlp_download "$page" "$page" && return 0; auto_scan "$page"; local rc=$?; [ "$rc" -eq 0 ] || [ "$SUPPRESS_FAILED" = 1 ] || record_failed "$page" no_valid_media; return "$rc"; }
 download_direct(){ need_tools || return; ask_url || return; auto_download "$INPUT_URL"; }
 hls_download(){ need_tools || return; local u ref name; [ -s "$VERIFIED" ] || { ask_url || return; probe "$INPUT_URL" "${PAGE_URL:-}" AUTO || return 1; }; u=$(head -1 "$VERIFIED"); ref=''; [ -s "$VERIFIED_REF" ] && ref=$(head -1 "$VERIFIED_REF"); printf 'Tên file: '; read -r name; [ -n "$name" ] || name="media_$(date +%Y%m%d_%H%M%S)"; DRY_RUN=0; ffmpeg_download "$u" "$ref"; }
 show_formats(){ need_tools || return; ask_url || return; yt-dlp -F "$INPUT_URL"; }
@@ -511,7 +511,7 @@ trace_redirects(){
   echo "=== Redirect chain ==="
   while [ "$hop" -lt 8 ]; do
     response="$(curl -sS -o /dev/null -w '%{http_code}|%{redirect_url}' --max-time 15 "$url" 2>/dev/null)" || response='ERR|'
-    code="\${response%%|*}"; next="\${response#*|}"
+    code="${response%%|*}"; next="${response#*|}"
     printf '  [%s] %s\n' "$code" "$url"
     [ -n "$next" ] || break
     url="$next"; hop=$((hop+1))
@@ -521,7 +521,7 @@ print_plan(){
   local url="$1"
   echo "=== DOWVIDEO V14.0.0 PLAN ==="
   printf 'URL: %s\nOutput: %s\nPreset: %s\nAudio-only: %s\nSubs: %s\nChapters: %s\n' "$url" "$OUT" "$CLI_PRESET" "$CLI_AUDIO" "$CLI_SUBS" "$CLI_CHAPTERS"
-  printf 'Fragments: %s (adaptive=%s)\nRetries: %s\nResume: %s\nRate: %s\n' "$CONCURRENT_FRAGS" "$ADAPTIVE_FRAGS" "$MAX_RETRIES" "$CLI_RESUME" "\${CLI_RATE:-unlimited}"
+  printf 'Fragments: %s (adaptive=%s)\nRetries: %s\nResume: %s\nRate: %s\n' "$CONCURRENT_FRAGS" "$ADAPTIVE_FRAGS" "$MAX_RETRIES" "$CLI_RESUME" "${CLI_RATE:-unlimited}"
   echo 'Flow: yt-dlp direct -> X-RAY HTML/iframe -> verified source -> yt-dlp/FFmpeg.'
   echo 'Plan only: no page request or media download is performed.'
 }
