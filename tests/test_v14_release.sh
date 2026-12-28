@@ -81,4 +81,17 @@ if grep -q $'\033\[' <<< "$menu"; then
   echo "unexpected ANSI escape in non-TTY smoke test" >&2; exit 1
 fi
 
+echo "[11/11] Optional tools menu item 09"
+required_menu="$(printf '6\n\n0\n' | TERM=xterm bash dowvideo_v14_0.sh 2>&1)"
+optional_menu="$(printf '9\n\n0\n' | TERM=xterm bash dowvideo_v14_0.sh 2>&1)"
+grep -q "Công cụ BẮT BUỘC" <<< "$required_menu"
+if grep -q "aria2c:" <<< "$required_menu"; then
+  echo "menu item 06 incorrectly includes optional tools" >&2; exit 1
+fi
+grep -q "Công cụ TÙY CHỌN" <<< "$optional_menu"
+grep -q "aria2c:" <<< "$optional_menu"
+if grep -q "Lựa chọn không hợp lệ" <<< "$optional_menu"; then
+  echo "menu item 09 is not wired" >&2; exit 1
+fi
+
 echo "V14 RELEASE CHECKS PASSED"
