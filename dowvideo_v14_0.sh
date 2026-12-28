@@ -32,6 +32,7 @@ CÁCH DÙNG:
   bash dowvideo_v14_0.sh fetch URL          Tự phân tích và tải
   bash dowvideo_v14_0.sh inspect URL        X-RAY phân tích trang
   bash dowvideo_v14_0.sh batch FILE         Tải queue TSV/JSON, có resume
+  bash dowvideo_v14_0.sh queue-check FILE  Kiểm tra queue, không tải
   bash dowvideo_v14_0.sh watch URL [SEC] [N] Theo dõi nguồn và thử lại
   bash dowvideo_v14_0.sh plan URL           Xem kế hoạch, không tải
   bash dowvideo_v14_0.sh resume             Xem queue có thể tiếp tục
