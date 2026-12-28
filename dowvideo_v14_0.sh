@@ -492,6 +492,91 @@ self_test(){
   [ "$fail" -eq 0 ] && green 'SELF-TEST PASS' || red 'SELF-TEST FAIL'
   return "$fail"
 }
+trace_redirects(){
+  local url="$1" response code next hop=0
+  echo "=== Redirect chain ==="
+  while [ "$hop" -lt 8 ]; do
+    response="$(curl -sS -o /dev/null -w '%{http_code}|%{redirect_url}' --max-time 15 "$url" 2>/dev/null)" || response='ERR|'
+    code="\${response%%|*}"; next="\${response#*|}"
+    printf '  [%s] %s\n' "$code" "$url"
+    [ -n "$next" ] || break
+    url="$next"; hop=$((hop+1))
+  done
+}
+print_plan(){
+  local url="$1"
+  echo "=== DOWVIDEO V14.0.0 PLAN ==="
+  printf 'URL: %s\nOutput: %s\nPreset: %s\nAudio-only: %s\nSubs: %s\nChapters: %s\n' "$url" "$OUT" "$CLI_PRESET" "$CLI_AUDIO" "$CLI_SUBS" "$CLI_CHAPTERS"
+  printf 'Fragments: %s (adaptive=%s)\nRetries: %s\nResume: %s\nRate: %s\n' "$CONCURRENT_FRAGS" "$ADAPTIVE_FRAGS" "$MAX_RETRIES" "$CLI_RESUME" "\${CLI_RATE:-unlimited}"
+  echo 'Flow: yt-dlp direct -> X-RAY HTML/iframe -> verified source -> yt-dlp/FFmpeg.'
+  echo 'Plan only: no page request or media download is performed.'
+}
+watch_url(){
+  local url="$1" interval="$WATCH_INTERVAL" count="$WATCH_COUNT" attempt=0 old_suppress="$SUPPRESS_FAILED"
+  SUPPRESS_FAILED=1
+  printf 'Watch: interval=%ss, attempts=%s (0 = vô hạn)\n' "$interval" "$count"
+  while :; do
+    attempt=$((attempt+1))
+    printf '\n[WATCH %s] %s\n' "$attempt" "$(date -Iseconds 2>/dev/null)"
+    if auto_download "$url"; then
+      SUPPRESS_FAILED="$old_suppress"
+      green 'Tải thành công; dừng watch.'
+      return 0
+    fi
+    if [ "$count" -gt 0 ] && [ "$attempt" -ge "$count" ]; then
+      SUPPRESS_FAILED="$old_suppress"
+      record_failed "$url" "watch_exhausted"
+      yellow 'Đã hết số lần thử.'
+      return 1
+    fi
+    echo "Thử lại sau $interval giây. Ctrl-C để dừng."
+    sleep "$interval" || { SUPPRESS_FAILED="$old_suppress"; return 130; }
+  done
+}
+resume_queue(){
+  local found=0 file
+  echo 'Các phiên queue có trạng thái:'
+  for file in "$CACHE"/queue_state_*.tsv; do
+    [ -f "$file" ] || continue
+    found=1
+    printf '  %s\n' "$file"
+  done
+  [ "$found" = 1 ] || echo 'Không có queue đang dở. Chạy lại: batch FILE.'
+}
+# Run commands only after their functions have been declared.
+if [ -n "$SUBCMD" ]; then
+  case "$SUBCMD" in
+    inspect) valid_url "$CLI_URL" || { red 'Cần URL hợp lệ.'; exit 2; }; need_tools || exit 1; analyze_url "$CLI_URL"; exit $?;;
+    fetch) valid_url "$CLI_URL" || { red 'Cần URL hợp lệ.'; exit 2; }; need_tools || exit 1; auto_download "$CLI_URL" "$CLI_URL"; exit $?;;
+    batch) [ -n "$CLI_QUEUE" ] || { red 'Cần file queue.'; exit 2; }; need_tools || exit 1; queue_run "$CLI_QUEUE"; exit $?;;
+    doctor) doctor; exit $?;;
+    validate-all) need_tools || exit 1; validate_all; exit $?;;
+    retry-failed) need_tools || exit 1; retry_failed; exit $?;;
+    url-type) valid_url "$CLI_URL" || { red 'Cần URL hợp lệ.'; exit 2; }; url_type "$CLI_URL"; exit 0;;
+    stats) show_stats; exit 0;;
+    cleanup) cleanup_cache; exit $?;;
+    wizard) run_wizard; exit $?;;
+    self-test) self_test; exit $?;;
+    watch) valid_url "$CLI_URL" || { red 'Cần URL hợp lệ.'; exit 2; }; need_tools || exit 1; watch_url "$CLI_URL"; exit $?;;
+    plan) valid_url "$CLI_URL" || { red 'Cần URL hợp lệ.'; exit 2; }; print_plan "$CLI_URL"; exit 0;;
+    resume) resume_queue; exit 0;;
+  esac
+fi
+if [ "$NON_INTERACTIVE" = 1 ]; then
+  [ "$CLI_STATS" = 1 ] && { show_stats; exit 0; }
+  [ "$CLI_CLEANUP" = 1 ] && { cleanup_cache; exit 0; }
+  if [ "$PLAN_ONLY" = 1 ]; then
+    valid_url "$CLI_URL" || { red 'Cần URL hợp lệ cho --plan.'; exit 2; }
+    print_plan "$CLI_URL"; exit 0
+  fi
+  need_tools || exit 1
+  [ -n "$CLI_QUEUE" ] && { queue_run "$CLI_QUEUE"; exit $?; }
+  [ -n "$CLI_URL" ] || { usage; exit 2; }
+  valid_url "$CLI_URL" || { red 'URL không hợp lệ.'; exit 2; }
+  if [ "$CLI_AUTO" = 1 ]; then auto_download "$CLI_URL" "$CLI_URL"; else analyze_url "$CLI_URL"; fi
+  exit $?
+}
+
 analyze_page(){ need_tools || return; ask_url && analyze_url "$INPUT_URL"; }
 show_menu(){
   local choice
