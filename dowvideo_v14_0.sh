@@ -64,7 +64,7 @@ HELP
 # Parse command and arguments once; watch positional arguments are captured here.
 if [ "$#" -gt 0 ]; then
   case "$1" in
-    inspect|fetch|batch|doctor|validate-all|retry-failed|url-type|stats|cleanup|wizard|self-test|watch|plan|resume)
+    inspect|fetch|batch|doctor|validate-all|retry-failed|url-type|stats|cleanup|wizard|self-test|watch|plan|resume|queue-check)
       SUBCMD="$1"; shift;;
   esac
 fi
@@ -120,7 +120,7 @@ while [ "$#" -gt 0 ]; do
     -* ) echo "Tham số không rõ: $1" >&2; usage; exit 2;;
     *)
       case "$SUBCMD" in
-        batch) [ -n "$CLI_QUEUE" ] || CLI_QUEUE="$1";;
+        batch|queue-check) [ -n "$CLI_QUEUE" ] || CLI_QUEUE="$1";;
         watch)
           WATCH_POSITION=$((WATCH_POSITION+1))
           case "$WATCH_POSITION" in
@@ -239,7 +239,7 @@ adaptive_fragments(){
   local url="$1" elapsed
   [ "$ADAPTIVE_FRAGS" = 1 ] || { printf '%s' "$CONCURRENT_FRAGS"; return 0; }
   # Measure time-to-first-byte against the actual source, not an unrelated host.
-  elapsed="$(curl -L -sS -o /dev/null -w '%{time_starttransfer}' --max-time 8 "$url" 2>/dev/null)" || elapsed=''
+  elapsed="$(curl -L -sS --range 0-4095 --max-filesize 65536 -o /dev/null -w '%{time_starttransfer}' --max-time 8 "$url" 2>/dev/null)" || elapsed=''
   case "$elapsed" in ''|*[!0-9.]*) printf '%s' "$CONCURRENT_FRAGS"; return 0;; esac
   if awk -v t="$elapsed" 'BEGIN{exit !(t>4.0)}'; then
     printf '4'
@@ -485,13 +485,17 @@ run_wizard(){
     printf 'DOWVIDEO_DEFAULT_PRESET=%q\n' "$CLI_PRESET"
     printf 'DOWVIDEO_META=%q\n' "$CLI_META"
     printf 'DOWVIDEO_NOTIFY=%q\n' "$CLI_NOTIFY"
+    printf 'DOWVIDEO_AUDIO=%q\n' "$CLI_AUDIO"
+    printf 'DOWVIDEO_SUBS=%q\n' "$CLI_SUBS"
+    printf 'DOWVIDEO_CHAPTERS=%q\n' "$CLI_CHAPTERS"
+    printf 'DOWVIDEO_RESUME=%q\n' "$CLI_RESUME"
   } > "$tmp"
   chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu: $CONF"
 }
 show_current_settings(){
   printf 'APP=%s\nOUT=%s\nCACHE=%s\nCONF=%s\n' "$APP" "$OUT" "$CACHE" "$CONF"
   printf 'PRESET=%s AUDIO=%s META=%s NOTIFY=%s JSON=%s\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META" "$CLI_NOTIFY" "$CLI_JSON"
-  printf 'HLS_FRAGMENTS=%s MIN_FREE_MB=%s\n' "$CONCURRENT_FRAGS" "$MIN_FREE_MB"
+  printf 'HLS_FRAGMENTS=%s ADAPTIVE=%s SUBS=%s CHAPTERS=%s RESUME=%s MIN_FREE_MB=%s\n' "$CONCURRENT_FRAGS" "$ADAPTIVE_FRAGS" "$CLI_SUBS" "$CLI_CHAPTERS" "$CLI_RESUME" "$MIN_FREE_MB"
   [ -f "$CONF" ] && { echo '--- config ---'; cat "$CONF"; } || echo 'Config chưa có.'
 }
 self_test(){
@@ -563,6 +567,11 @@ if [ -n "$SUBCMD" ]; then
     inspect) valid_url "$CLI_URL" || { red 'Cần URL hợp lệ.'; exit 2; }; need_tools || exit 1; analyze_url "$CLI_URL"; exit $?;;
     fetch) valid_url "$CLI_URL" || { red 'Cần URL hợp lệ.'; exit 2; }; need_tools || exit 1; auto_download "$CLI_URL" "$CLI_URL"; exit $?;;
     batch) [ -n "$CLI_QUEUE" ] || { red 'Cần file queue.'; exit 2; }; need_tools || exit 1; queue_run "$CLI_QUEUE"; exit $?;;
+    queue-check)
+      [ -n "$CLI_QUEUE" ] || { red 'Cần file queue.'; exit 2; }
+      parse_queue "$CLI_QUEUE" "$CACHE/queue-check.tsv" || exit 2
+      printf 'Queue hợp lệ: %s mục. Không tải nội dung.\n' "$(wc -l < "$CACHE/queue-check.tsv" | tr -d ' ')"
+      exit 0;;
     doctor) doctor; exit $?;;
     validate-all) need_tools || exit 1; validate_all; exit $?;;
     retry-failed) need_tools || exit 1; retry_failed; exit $?;;
