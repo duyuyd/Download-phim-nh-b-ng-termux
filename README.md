@@ -31,6 +31,118 @@
 - **Queue:** Hỗ trợ danh sách TSV hoặc JSON; xử lý tuần tự để giảm xung đột trên Android.
 - **Lịch sử và báo cáo:** Lưu kết quả trong cache riêng của Termux.
 
+## DowVideo V14.0.0 — Termux media manager
+
+V14.0.0 is built on the V12 downloader core and incorporates the safe parts of the V13 proposal. The V13 snippet was not copied as-is: its positional watch parser, resume cursor, unbounded adaptive probe, and missing command wiring were corrected in V14.
+
+### What is new in V14
+
+- Reorganized mobile dashboard with numbered groups and ASCII-only borders for Termux compatibility.
+- Watch mode with a minimum 30-second interval and optional attempt count.
+- Plan mode that prints the selected download path without requesting the page or media.
+- Queue validation for TSV and JSON using `queue-check FILE`; invalid URLs and tab/newline injection are rejected.
+- Queue resume is bound to the queue file's content hash. The cursor advances only across consecutive successful entries; a failed item is retried on the next batch run.
+- yt-dlp subtitle and chapter options, true `--no-resume` behavior, and adaptive fragment count based on a small ranged response to the actual source URL.
+- Optional Content-Type verification, redirect tracing, configuration wizard and self-test.
+- V9.1, V10.1 and V12 files remain available and are not renamed or overwritten.
+
+Adaptive fragment selection is a heuristic based on time-to-first-byte, not a guarantee of higher throughput. Queue execution remains sequential on Android; `--jobs` does not enable parallel downloads.
+
+### Install on Android / Termux
+
+Run the commands in Termux:
+
+```bash
+termux-setup-storage
+pkg update -y && pkg upgrade -y
+pkg install -y git bash curl python ffmpeg yt-dlp coreutils
+cd "$HOME"
+git clone --depth 1 https://github.com/duyuyd/Download-phim-nh-b-ng-termux.git dowvideo-v14
+cd "$HOME/dowvideo-v14"
+bash dowvideo_v14_0.sh --version
+bash dowvideo_v14_0.sh self-test
+bash dowvideo_v14_0.sh
+```
+
+Downloads go to `~/storage/downloads` after storage permission is granted. Without that folder, the script falls back to `~/downloads`.
+
+### Updating V14
+
+```bash
+git -C "$HOME/dowvideo-v14" pull --ff-only
+bash "$HOME/dowvideo-v14/dowvideo_v14_0.sh" --version
+bash "$HOME/dowvideo-v14/dowvideo_v14_0.sh" self-test
+```
+
+### Main menu guide
+
+| Number | Function | What it does |
+|---:|---|---|
+| 01 | X-RAY scan page | Extracts media candidates from public HTML |
+| 02 | Verify media candidate | Checks a selected URL before download |
+| 03 | AUTO analyze + download | Tries yt-dlp, then X-RAY and verified fallbacks |
+| 04 | Verified HLS / DASH | Downloads a verified manifest using FFmpeg |
+| 05 | yt-dlp formats | Lists available formats |
+| 06–09 | Tools | Required tools, Termux update, optional tools |
+| 10 | HTTP diagnostics | Shows response headers |
+| 11 | Batch queue | Runs a TSV/JSON queue sequentially with resume |
+| 12–14 | Library | History, statistics and old cache cleanup |
+| 15–17 | Maintenance | Doctor, file validation and failed URL retry |
+| 18 | URL type | Identifies HLS, DASH, video or audio URLs |
+| 19–25 | Preferences | Preset, audio, metadata, notifications, wizard, self-test and settings |
+| 26 | Redirect chain | Displays up to eight HTTP redirects |
+| 27 | Plan only | Prints the planned engines/options; does not download |
+| 28 | Resume queue | Lists queue state files that can be resumed |
+| 29 | Watch URL | Rechecks a URL every 30 seconds or more |
+| 30–33 | Advanced options | Subtitles, chapter splitting, resume and adaptive fragments |
+| 00 | Exit | Closes the menu |
+
+### Common commands
+
+```bash
+# Analyze and download a page
+bash dowvideo_v14_0.sh fetch "https://example.com/video-page"
+
+# Preview a plan without downloading
+bash dowvideo_v14_0.sh plan "https://example.com/video-page"
+
+# Watch a public source every five minutes, up to ten attempts
+bash dowvideo_v14_0.sh watch "https://example.com/video-page" 300 10
+
+# Validate a queue before starting it
+bash dowvideo_v14_0.sh queue-check "$HOME/queue.tsv"
+
+# Download a queue; re-run the same command to resume
+bash dowvideo_v14_0.sh batch "$HOME/queue.tsv"
+
+# Enable subtitles and split chapters for a single download
+bash dowvideo_v14_0.sh fetch "https://example.com/video-page" --subs --chapters
+```
+
+### Queue file examples
+
+TSV format (one URL per row; optional mode and referer):
+
+```text
+https://example.com/a.mp4    auto    https://example.com/
+https://example.com/page-b   xray   https://example.com/
+```
+
+JSON format:
+
+```json
+{
+  "items": [
+    {"url": "https://example.com/a.mp4", "mode": "auto"},
+    {"url": "https://example.com/page-b", "mode": "xray"}
+  ]
+}
+```
+
+Run `queue-check FILE` before `batch FILE` to count accepted entries without contacting media servers.
+
+Only download public or authorized media. V14 does not bypass CAPTCHA, DRM, login requirements or access controls.
+
 ## DowVideo V12.0.0 — Mobile dashboard release
 
 V12.0.0 is the current release candidate built from the stable V10.1 downloader core. It adds a redesigned Termux dashboard, live storage/download status, grouped actions, a setup wizard, configuration viewer, self-test, and audio/video validation. The V10.1 script remains available and unchanged.
