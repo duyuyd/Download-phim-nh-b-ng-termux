@@ -16,6 +16,45 @@
 
 > **Phạm vi sử dụng:** Chỉ tải video/media công khai hoặc nội dung bạn có quyền truy cập. Công cụ không vượt CAPTCHA, DRM, đăng nhập hoặc cơ chế kiểm soát truy cập. Không có trình tải nào bảo đảm hoạt động với mọi website.
 
+## DowVideo V16 MAX
+
+**Current V16 line:** dowvideo_v16_0.sh · **Version:** 16.0.0
+
+V16 is built on the V14 stable core and keeps the existing data locations: ~/.cache/dowvideo, ~/.config/dowvideo, and ~/storage/downloads. It adds selectable HLS/DASH and direct-file engines, bounded adaptive probing, output write locking, embedded metadata, and a protected-source guard. N_m3u8DL-RE and aria2 are optional and disabled by default; no CAPTCHA, DRM, login, or access-control bypass is provided.
+
+### Install on Termux
+
+Open Termux and run:
+
+```bash
+pkg update -y
+pkg install -y git bash curl python ffmpeg yt-dlp coreutils
+
+termux-setup-storage
+
+cd "$HOME"
+git clone --depth 1 https://github.com/duyuyd/Download-phim-nh-b-ng-termux.git dowvideo-v16
+cd "$HOME/dowvideo-v16"
+
+bash dowvideo_v16_0.sh --version
+bash dowvideo_v16_0.sh self-test
+bash dowvideo_v16_0.sh
+```
+
+Choose **34 — Install missing optional tools** to install/check Node.js LTS, Chromium, N_m3u8DL-RE, aria2 and util-linux/flock. This requires additional storage and the Termux X11 package repository for Chromium.
+
+### V16 engine controls
+
+| Menu | Setting | Purpose |
+|---:|---|---|
+| 35 | N_m3u8DL-RE | Prefer the installed engine for probed HLS/DASH |
+| 36 | aria2 | Use aria2 for verified direct media files |
+| 37 | Embed metadata | Ask yt-dlp to embed metadata |
+| 38 | flock | Lock output moves and append-only records |
+| 39 | Adaptive probe mode | 0 off, 1 source TTFB, 2 source throughput |
+
+The same features can be selected with --nm3u8dl --aria2 --embed-metadata --flock --adaptive-probe. Queue processing remains sequential on Android. All output is FFprobe-validated before being moved into the download folder.
+
 ## ✨ Tính năng
 
 - **AUTO URL:** Dán URL trang hoặc URL media; thử yt-dlp trước, sau đó phân tích nguồn công khai.
