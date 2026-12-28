@@ -31,9 +31,9 @@
 - **Queue:** Hỗ trợ danh sách TSV hoặc JSON; xử lý tuần tự để giảm xung đột trên Android.
 - **Lịch sử và báo cáo:** Lưu kết quả trong cache riêng của Termux.
 
-## DowVideo V14.0.1 — Termux media manager
+## DowVideo V14.0.2 — Termux media manager
 
-V14.0.1 is built on the V12 downloader core and incorporates the safe parts of the V13 proposal. The V13 snippet was not copied as-is: its positional watch parser, resume cursor, unbounded adaptive probe, and missing command wiring were corrected in V14.
+V14.0.2 is built on the V12 downloader core and incorporates the safe parts of the V13 proposal. The V13 snippet was not copied as-is: its positional watch parser, resume cursor, unbounded adaptive probe, and missing command wiring were corrected in V14.
 
 ### What is new in V14
 
@@ -67,6 +67,22 @@ bash dowvideo_v14_0.sh
 
 Downloads go to `~/storage/downloads` after storage permission is granted. Without that folder, the script falls back to `~/downloads`.
 
+### Install all missing optional tools
+
+The menu includes **34 — Install missing optional tools**. It skips tools already detected and installs the missing items:
+
+- Node.js LTS from the Termux package repository.
+- Chromium from the Termux X11 repository. This package is large and adds the X11 repository; it is not the same as installing a second `chromium-browser` application. That command is an alias/wrapper for Chromium.
+- The latest N_m3u8DL-RE Android Bionic build matching `aarch64` or `x86_64`, plus OpenSSL library-path setup.
+
+Run it from the app menu (choose 34), or use:
+
+```bash
+bash dowvideo_v14_0.sh install-optional
+```
+
+The installer reports each component separately and runs N_m3u8DL-RE `--help` as a startup check. If a package is unavailable for the installed Termux repository or device architecture, that component is reported instead of silently marked as installed. Chromium may use several hundred MB after installation; make sure the device has sufficient free storage.
+
 ### Updating V14
 
 ```bash
@@ -96,6 +112,7 @@ bash "$HOME/dowvideo-v14/dowvideo_v14_0.sh" self-test
 | 28 | Resume queue | Lists queue state files that can be resumed |
 | 29 | Watch URL | Rechecks a URL every 30 seconds or more |
 | 30–33 | Advanced options | Subtitles, chapter splitting, resume and adaptive fragments |
+| 34 | Install missing optional tools | Installs Node.js LTS, Chromium and the matching Android Bionic N_m3u8DL-RE build when missing |
 | 00 | Exit | Closes the menu |
 
 ### Common commands
