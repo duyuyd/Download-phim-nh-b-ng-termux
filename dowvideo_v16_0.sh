@@ -191,6 +191,10 @@ if [ "$NM3U8_SET" = 0 ]; then USE_NM3U8="${DOWVIDEO_USE_NM3U8:-$USE_NM3U8}"; fi
 if [ "$ARIA2_SET" = 0 ]; then USE_ARIA2="${DOWVIDEO_USE_ARIA2:-$USE_ARIA2}"; fi
 if [ "$EMBED_META_SET" = 0 ]; then EMBED_META="${DOWVIDEO_EMBED_META:-$EMBED_META}"; fi
 if [ "$FLOCK_SET" = 0 ]; then USE_FLOCK="${DOWVIDEO_USE_FLOCK:-$USE_FLOCK}"; fi
+case "$ADAPTIVE_FRAGS" in 0|1|2) ;; *) ADAPTIVE_FRAGS=1;; esac
+for flag_name in USE_NM3U8 USE_ARIA2 EMBED_META USE_FLOCK; do
+  case "${!flag_name}" in 0|1) ;; *) printf 'Giá trị cấu hình %s phải là 0 hoặc 1; đặt lại mặc định.\n' "$flag_name" >&2; printf -v "$flag_name" '%s' 0;; esac
+done
 [ -n "${DOWVIDEO_OUT:-}" ] && OUT="$DOWVIDEO_OUT"
 [ ! -d "$HOME/storage/downloads" ] && [ -z "${DOWVIDEO_OUT:-}" ] && OUT="$BASE"
 mkdir -p "$OUT" "$CACHE/jobs" "$(dirname "$FAILED_Q")"
@@ -522,7 +526,8 @@ aria2_download(){
 }
 auto_scan(){
   local page="$1" ref="$2" cand="$CACHE/auto.tsv" extra="$CACHE/extra.tsv"
-  local status kind where url depth=0 count=0 rc page_code nested_code
+  local status kind where url depth=0 count=0 rc page_code nested_code fetched urls_file
+  local visited="$CACHE/visited_iframes.txt"
   local -a a
   echo '[AUTO] Đọc HTML công khai...'
   pick_ua
@@ -538,11 +543,20 @@ auto_scan(){
   fi
   case "$page_code" in 2*) ;; *) red "Không lấy được HTML (HTTP $page_code)."; return 1;; esac
   _extract "$CACHE/auto.html" "$page" "$cand" >/dev/null || return 1
+  printf '%s\n' "$page" > "$visited"
 
   while [ "$depth" -lt "$IFRAME_MAX_DEPTH" ]; do
     depth=$((depth+1))
-    while IFS=$'\t' read -r status kind where url; do
-      [[ "$kind" == IFRAME || "$kind" == PLAYER ]] || continue
+    urls_file="$CACHE/iframe_depth_$depth.txt"
+    awk -F '\t' '$2=="IFRAME" || $2=="PLAYER" {print $4}' "$cand" | awk '!seen[$0]++' > "$urls_file"
+    fetched=0
+    while IFS= read -r url; do
+      [ -n "$url" ] || continue
+      grep -Fqx "$url" "$visited" 2>/dev/null && continue
+      printf '%s\n' "$url" >> "$visited"
+      fetched=$((fetched+1))
+      [ "$fetched" -le 8 ] || break
+      pick_ua
       nested_code="$(curl -sS -L --compressed --max-time 15 --max-redirs 5 -A "$UA" -e "$ref" -D "$CACHE/nested.headers" -o "$CACHE/nested.html" -w '%{http_code}' "$url" 2>/dev/null)" || nested_code=ERR
       if classify_access_block "$CACHE/nested.html" "$CACHE/nested.headers" "$nested_code"; then
         show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"
@@ -551,7 +565,8 @@ auto_scan(){
       [[ "$nested_code" == 2* ]] || continue
       _extract "$CACHE/nested.html" "$url" "$extra" >/dev/null 2>&1 || true
       [ -s "$extra" ] && cat "$extra" >> "$cand"
-    done < "$cand"
+    done < "$urls_file"
+    [ "$fetched" -gt 0 ] || break
   done
 
   awk -F '\t' '!seen[$4]++' "$cand" > "$CACHE/auto.unique" && mv "$CACHE/auto.unique" "$cand"
@@ -1031,6 +1046,21 @@ self_test(){
   if classify_access_block '' '' 403; then
     [ "$BLOCK_KIND" = ACCESS ] && green '[OK] access guard detects HTTP 403' || { red '[FAIL] HTTP 403 classification'; fail=1; }
   else red '[FAIL] HTTP 403 not detected'; fail=1; fi
+
+  if [ "$USE_NM3U8" = 0 ] && [ "$USE_ARIA2" = 0 ]; then
+    green '[OK] optional engines default disabled'
+  else yellow '[INFO] optional engines enabled by config/CLI'; fi
+
+  local rows="$tmp/rows.tsv" selected old_mode old_adaptive
+  append_row "$rows" "$(printf 'one\ttest')"
+  grep -Fq "$(printf 'one\ttest')" "$rows" && green '[OK] atomic append helper' || { red '[FAIL] append helper'; fail=1; }
+
+  old_adaptive="$ADAPTIVE_FRAGS"
+  selected="$( ( curl(){ printf '300000|1.0'; }; ADAPTIVE_FRAGS=2; adaptive_fragments 'https://media.example/test.m3u8' ) )"
+  case "$selected" in 4|[0-9]|1[0-6]) green "[OK] adaptive throughput mode ($selected)";; *) red '[FAIL] adaptive throughput mode'; fail=1;; esac
+  selected="$( ( curl(){ printf '1.0'; }; ADAPTIVE_FRAGS=1; adaptive_fragments 'https://media.example/test.m3u8' ) )"
+  case "$selected" in 4|[0-9]|1[0-6]) green "[OK] adaptive TTFB mode ($selected)";; *) red '[FAIL] adaptive TTFB mode'; fail=1;; esac
+  ADAPTIVE_FRAGS="$old_adaptive"
   rm -rf "$tmp"
   [ "$fail" -eq 0 ] && green 'SELF-TEST PASS' || red 'SELF-TEST FAIL'
   return "$fail"
