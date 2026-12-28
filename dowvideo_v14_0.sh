@@ -16,7 +16,7 @@ MIN_FREE_MB="${DOWVIDEO_MIN_FREE_MB:-100}"
 MIN_DURATION=2 MIN_SIZE=65536 CONCURRENT_FRAGS=${DOWVIDEO_CONCURRENT_FRAGMENTS:-12} MAX_RETRIES=8
 IFRAME_MAX_DEPTH=2 MAX_CANDIDATES_TO_TRY=12
 DRY_RUN=0 NON_INTERACTIVE=0 CLI_URL='' CLI_AUTO=0 CLI_QUEUE='' CLI_JOBS=1 CLI_PROXY='' CLI_COOKIES='' CLI_RATE='' CLI_CLEANUP=0 CLI_STATS=0 LOG_FILE='' CLI_PRESET='best' CLI_AUDIO=0 CLI_TEMPLATE='' CLI_META=0 CLI_JSON=0 CLI_NOTIFY=0 LOG_FORMAT='text' FAILED_Q="$CACHE/failed.tsv"
-CLI_SUBS=0 CLI_CHAPTERS=0 CLI_RESUME=1 ADAPTIVE_FRAGS=1 PLAN_ONLY=0 TRACE_REDIRECTS=0 VERIFY_TYPES=0 WATCH_INTERVAL=300 WATCH_COUNT=0
+CLI_SUBS=0 CLI_CHAPTERS=0 CLI_RESUME=1 ADAPTIVE_FRAGS=1 PLAN_ONLY=0 TRACE_REDIRECTS=0 VERIFY_TYPES=0 WATCH_INTERVAL=300 WATCH_COUNT=0 WATCH_POSITION=0 SUPPRESS_FAILED=0
 PRESET_SET=0 AUDIO_SET=0 META_SET=0 NOTIFY_SET=0
 PAGE_URL='' INPUT_URL='' UA_IDX=0 SUBCMD='' NO_COLOR="${NO_COLOR:-0}"
 UA_POOL=(
@@ -122,10 +122,13 @@ while [ "$#" -gt 0 ]; do
       case "$SUBCMD" in
         batch) [ -n "$CLI_QUEUE" ] || CLI_QUEUE="$1";;
         watch)
-          if [ -z "$CLI_URL" ]; then CLI_URL="$1"
-          elif [ "$WATCH_INTERVAL" = 300 ]; then WATCH_INTERVAL="$1"
-          elif [ "$WATCH_COUNT" = 0 ]; then WATCH_COUNT="$1"
-          else echo "Tham số watch thừa: $1" >&2; exit 2; fi;;
+          WATCH_POSITION=$((WATCH_POSITION+1))
+          case "$WATCH_POSITION" in
+            1) CLI_URL="$1";;
+            2) WATCH_INTERVAL="$1";;
+            3) WATCH_COUNT="$1";;
+            *) echo "Tham số watch thừa: $1" >&2; exit 2;;
+          esac;;
         plan|inspect|fetch|url-type) [ -n "$CLI_URL" ] || CLI_URL="$1";;
         *) [ -n "$CLI_URL" ] || CLI_URL="$1";;
       esac;;
@@ -136,7 +139,8 @@ case "$SUBCMD" in
   watch)
     [ -n "$CLI_URL" ] || { echo 'Cần URL cho watch.' >&2; exit 2; }
     case "$WATCH_INTERVAL" in ''|*[!0-9]*) echo 'Watch interval phải là số giây.' >&2; exit 2;; esac
-    [ "$WATCH_INTERVAL" -ge 30 ] || { echo 'Watch interval tối thiểu 30 giây.' >&2; exit 2; };;
+    [ "$WATCH_INTERVAL" -ge 30 ] || { echo 'Watch interval tối thiểu 30 giây.' >&2; exit 2; }
+    case "$WATCH_COUNT" in ''|*[!0-9]*) echo 'Watch count phải là số nguyên >= 0.' >&2; exit 2;; esac;;
   plan) [ -n "$CLI_URL" ] || { echo 'Cần URL cho plan.' >&2; exit 2; };;
 esac
 if [ -n "$SUBCMD" ] || [ -n "$CLI_URL" ] || [ -n "$CLI_QUEUE" ] || [ "$CLI_STATS" = 1 ] || [ "$CLI_CLEANUP" = 1 ] || [ "$PLAN_ONLY" = 1 ]; then NON_INTERACTIVE=1; fi
@@ -193,7 +197,7 @@ _extract(){
   fi
   python "$analyzer" "$1" "$2" "$3"
 }
-analyze_url(){ local page="$1"; save_page "$page"; echo '[1/3] Tải HTML công khai'; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$HTML" || return 1; echo '[2/3] Trích xuất'; _extract "$HTML" "$page" "$CANDIDATES" || return 1; echo '[3/3] Hoàn tất: '"$CANDIDATES"; }
+analyze_url(){ local page="$1"; save_page "$page"; [ "$TRACE_REDIRECTS" = 1 ] && trace_redirects "$page"; echo '[1/3] Tải HTML công khai'; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$HTML" || return 1; echo '[2/3] Trích xuất'; _extract "$HTML" "$page" "$CANDIDATES" || return 1; echo '[3/3] Hoàn tất: '"$CANDIDATES"; }
 probe(){ local url="$1" ref="$2" kind="$3" body="$CACHE/probe.body" hdr="$CACHE/probe.hdr" code ctype; : > "$body"; : > "$hdr"; if [[ "$kind" == HLS || "$kind" == DASH ]]; then code=$(curl -LsS --compressed --max-time 20 --range 0-65535 -A "$(get_ua)" -e "$ref" -D "$hdr" -o "$body" -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; else code=$(curl -ILsS --max-time 15 -A "$(get_ua)" -e "$ref" -D "$hdr" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; fi; ctype=$(grep -i '^content-type:' "$hdr" | tail -1 | tr -d '\r'); echo "HTTP $code ${ctype:-}"; if head -c 8192 "$body" | grep -q '^#EXTM3U'; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if grep -Eqi '<MPD([ >])' "$body"; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if [[ "$code" == 2* ]] && [[ "$ctype" =~ (video/|octet-stream) ]]; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; return 1; }
 verify_candidate(){ [ -s "$CANDIDATES" ] || { red 'Chạy mục 1 trước.'; return 1; }; awk -F '\t' '{printf "%2d. %-24s %-7s %s\n",NR,$1,$2,$4}' "$CANDIDATES"; printf 'Chọn số: '; read -r n; [[ "$n" =~ ^[0-9]+$ ]] || return 1; IFS=$'\t' read -r status kind where url < <(sed -n "${n}p" "$CANDIDATES"); [[ "$status" == PLACEHOLDER* ]] && { red 'Placeholder.'; return 1; }; probe "$url" "${PAGE_URL:-}" "$kind"; }
 fingerprint(){ local f="$1" s h t; s=$(wc -c < "$f"|tr -d ' '); h=$(head -c 1048576 "$f"|sha256sum|awk '{print $1}'); t=$(tail -c 1048576 "$f"|sha256sum|awk '{print $1}'); printf '%s:%s:%s' "$s" "$h" "$t"; }
@@ -210,8 +214,22 @@ format_selector(){
     audio) printf 'ba/b';;
   esac
 }
+adaptive_fragments(){
+  local url="$1" elapsed
+  [ "$ADAPTIVE_FRAGS" = 1 ] || { printf '%s' "$CONCURRENT_FRAGS"; return 0; }
+  # Measure time-to-first-byte against the actual source, not an unrelated host.
+  elapsed="$(curl -L -sS -o /dev/null -w '%{time_starttransfer}' --max-time 8 "$url" 2>/dev/null)" || elapsed=''
+  case "$elapsed" in ''|*[!0-9.]*) printf '%s' "$CONCURRENT_FRAGS"; return 0;; esac
+  if awk -v t="$elapsed" 'BEGIN{exit !(t>4.0)}'; then
+    printf '4'
+  elif awk -v t="$elapsed" 'BEGIN{exit !(t>2.0)}'; then
+    local half=$((CONCURRENT_FRAGS/2)); [ "$half" -lt 4 ] && half=4; printf '%s' "$half"
+  else
+    printf '%s' "$CONCURRENT_FRAGS"
+  fi
+}
 ytdlp_download(){
-  local url="$1" ref="$2" key work rc try=1 tmpl fmt
+  local url="$1" ref="$2" key work rc try=1 tmpl fmt frags
   key=$(printf '%s' "$url"|sha256sum|awk '{print substr($1,1,20)}')
   work="$CACHE/jobs/$key"; mkdir -p "$work"
   [ "$DRY_RUN" = 1 ] && { echo "[DRY-RUN] yt-dlp $url"; return 0; }
@@ -219,23 +237,27 @@ ytdlp_download(){
   tmpl="$CLI_TEMPLATE"; [ -n "$tmpl" ] || tmpl='%(title).150B [%(id)s].%(ext)s'
   case "$tmpl" in *'/'*) red 'Template cannot contain path separators'; return 1;; esac
   fmt=$(format_selector)
+  frags="$(adaptive_fragments "$url")"
   local -a a
-  a=(--no-warnings --no-playlist --continue --no-overwrites --progress
+  a=(--no-warnings --no-playlist --no-overwrites --progress
      --retries "$MAX_RETRIES" --fragment-retries "$MAX_RETRIES"
-     --retry-sleep 1 --socket-timeout 25 --concurrent-fragments "$CONCURRENT_FRAGS"
+     --retry-sleep 1 --socket-timeout 25 --concurrent-fragments "$frags"
      --buffer-size 32K -f "$fmt" -o "$work/$tmpl")
   [ -n "$ref" ] && a+=(--referer "$ref")
   [ -n "$CLI_COOKIES" ] && [ -f "$CLI_COOKIES" ] && a+=(--cookies "$CLI_COOKIES")
   [ -n "$CLI_PROXY" ] && a+=(--proxy "$CLI_PROXY")
   [ -n "$CLI_RATE" ] && a+=(--limit-rate "$CLI_RATE")
   [ "$CLI_META" = 1 ] && a+=(--write-info-json)
+  [ "$CLI_SUBS" = 1 ] && a+=(--write-subs --write-auto-subs --sub-langs 'vi,en' --embed-subs)
+  [ "$CLI_CHAPTERS" = 1 ] && a+=(--split-chapters)
+  [ "$CLI_RESUME" = 0 ] && a+=(--no-continue)
   if [ "$CLI_AUDIO" = 1 ] || [ "$CLI_PRESET" = audio ]; then
     a+=(-x --audio-format m4a --audio-quality 0)
   else
     a+=(--merge-output-format mp4)
   fi
   while [ "$try" -le 3 ]; do
-    echo "[TURBO] lần $try/3 | fragments=$CONCURRENT_FRAGS | preset=$CLI_PRESET"
+    echo "[TURBO] lần $try/3 | fragments=$frags | preset=$CLI_PRESET | resume=$CLI_RESUME | subs=$CLI_SUBS | chapters=$CLI_CHAPTERS"
     yt-dlp "${a[@]}" "$url"; rc=$?
     move_valid "$work" "$url" && return 0
     [ "$rc" = 0 ] && break
@@ -280,7 +302,41 @@ for v in x:
  elif isinstance(v,dict) and v.get('url'): print(v['url']+'\t'+v.get('mode','auto')+'\t'+v.get('referer',v['url']))
 PY
 else while IFS=$'\t' read -r u m r; do case "$u" in ''|'#'*) continue;; esac; valid_url "$u" && printf '%s\t%s\t%s\n' "$u" "${m:-auto}" "${r:-$u}" >> "$out"; done < "$f"; fi; }
-queue_run(){ local q="$1"; [ -f "$q" ] || { red 'Không tìm thấy queue.'; return 1; }; parse_queue "$q" "$CACHE/queue.tsv" || return 1; local u m r ok=0 fail=0; while IFS=$'\t' read -r u m r; do if [ "$m" = xray ]; then analyze_url "$u" && ok=$((ok+1)) || fail=$((fail+1)); else auto_download "$u" && ok=$((ok+1)) || fail=$((fail+1)); fi; done < "$CACHE/queue.tsv"; echo "Queue: $ok thành công, $fail thất bại."; [ "$fail" -eq 0 ]; }
+queue_run(){
+  local q="$1"
+  [ -f "$q" ] || { red 'Không tìm thấy queue.'; return 1; }
+  parse_queue "$q" "$CACHE/queue.tsv" || return 1
+  local fingerprint qhash state_file u m r ok=0 fail=0 skipped=0 idx=0 start_idx=0
+  fingerprint="$(sha256sum "$q" | awk '{print $1}')"
+  qhash="$(printf '%s' "$fingerprint" | sha256sum | awk '{print substr($1,1,20)}')"
+  state_file="$CACHE/queue_state_$qhash.tsv"
+  if [ "$CLI_RESUME" = 1 ] && [ -f "$state_file" ]; then
+    start_idx="$(awk -F '\t' -v fp="$fingerprint" '$1=="fingerprint" && $2==fp {valid=1} $1=="idx" && valid {print $2; exit}' "$state_file")"
+    case "$start_idx" in ''|*[!0-9]*) start_idx=0;; esac
+    [ "$start_idx" -gt 0 ] && yellow "Resume: tiếp tục từ mục $((start_idx+1))."
+  fi
+  if [ "$CLI_JOBS" -gt 1 ]; then
+    yellow "Termux: queue vẫn chạy tuần tự để tránh xung đột tệp (jobs=$CLI_JOBS)."
+  fi
+  while IFS=$'\t' read -r u m r || [ -n "${u:-}" ]; do
+    [ -n "$u" ] || continue
+    idx=$((idx+1))
+    if [ "$idx" -le "$start_idx" ]; then skipped=$((skipped+1)); continue; fi
+    printf '[%s] %s\n' "$idx" "$u"
+    if [ "$m" = xray ]; then
+      if analyze_url "$u"; then ok=$((ok+1)); else fail=$((fail+1)); fi
+    else
+      if auto_download "$u" "$r"; then ok=$((ok+1)); else fail=$((fail+1)); fi
+    fi
+    if [ "$CLI_RESUME" = 1 ]; then
+      { printf 'fingerprint\t%s\n' "$fingerprint"; printf 'idx\t%s\n' "$idx"; } > "$state_file.tmp"
+      mv "$state_file.tmp" "$state_file"
+    fi
+  done < "$CACHE/queue.tsv"
+  if [ "$CLI_RESUME" = 1 ] && [ "$fail" -eq 0 ]; then rm -f "$state_file"; fi
+  echo "Queue: $ok thành công, $fail lỗi, $skipped đã bỏ qua."
+  [ "$fail" -eq 0 ]
+}
 report_success(){
   local url="$1" output="$2"
   if [ "$CLI_JSON" = 1 ]; then
@@ -343,165 +399,27 @@ retry_failed(){
 }
 run_wizard(){
   local v tmp
+  echo '=== DOWVIDEO V14 SETUP ==='
   printf 'Output folder [%s]: ' "$OUT"; IFS= read -r v; [ -n "$v" ] && OUT="$v"
   printf 'HLS fragments 4..16 [%s]: ' "$CONCURRENT_FRAGS"; IFS= read -r v
   if [[ "$v" =~ ^[0-9]+$ ]]; then [ "$v" -lt 4 ] && v=4; [ "$v" -gt 16 ] && v=16; CONCURRENT_FRAGS="$v"; fi
+  printf 'Adaptive fragments y/N [%s]: ' "$ADAPTIVE_FRAGS"; IFS= read -r v
+  case "$v" in y|Y|yes|YES) ADAPTIVE_FRAGS=1;; n|N|no|NO) ADAPTIVE_FRAGS=0;; esac
   printf 'Minimum free MB [%s]: ' "$MIN_FREE_MB"; IFS= read -r v; [[ "$v" =~ ^[0-9]+$ ]] && MIN_FREE_MB="$v"
   printf 'Preset [best/1080p/720p/480p/worst/audio] [%s]: ' "$CLI_PRESET"; IFS= read -r v
   case "$v" in best|1080p|720p|480p|worst|audio) CLI_PRESET="$v";; esac
   mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
-  { printf '# dowvideo V14.0.0 config\n'; printf 'DOWVIDEO_OUT=%q\n' "$OUT"; printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\n' "$CONCURRENT_FRAGS"; printf 'DOWVIDEO_MIN_FREE_MB=%q\n' "$MIN_FREE_MB"; printf 'DOWVIDEO_DEFAULT_PRESET=%q\n' "$CLI_PRESET"; printf 'DOWVIDEO_META=%q\n' "$CLI_META"; printf 'DOWVIDEO_NOTIFY=%q\n' "$CLI_NOTIFY"; } > "$tmp"
-  chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu cấu hình: $CONF"
-}
-self_test(){
-  local fail=0 tmp
-  for x in bash python curl; do command -v "$x" >/dev/null 2>&1 && green "[OK] $x" || { red "[FAIL] $x"; fail=1; }; done
-  tmp="$CACHE/selftest.$$"; mkdir -p "$tmp"
-  printf '%s\n' '<video src="https://cdn.example.test/v.mp4"></video>' > "$tmp/test.html"
-  _extract "$tmp/test.html" "https://example.test/watch" "$tmp/out.tsv" >/dev/null 2>&1 && grep -q 'v.mp4' "$tmp/out.tsv" && green '[OK] X-RAY' || { red '[FAIL] X-RAY'; fail=1; }
-  printf abc > "$tmp/bad.mp4"
-  if command -v ffprobe >/dev/null 2>&1; then validate_file "$tmp/bad.mp4" && { red '[FAIL] validator accepted junk'; fail=1; } || green '[OK] validator rejects junk'; else yellow '[SKIP] ffprobe unavailable'; fi
-  rm -rf "$tmp"
-  [ "$fail" -eq 0 ] && green 'SELF-TEST PASS' || red 'SELF-TEST FAIL'
-  return "$fail"
-}
-
-# V14 helpers: plan, watch, resume metadata and redirect diagnostics.
-trace_redirects(){
-  local url="$1" result code next hop=0
-  echo "Redirect chain:"
-  while [ "$hop" -lt 8 ]; do
-    result="$(curl -sS -o /dev/null -w '%{http_code}|%{redirect_url}' --max-time 15 "$url" 2>/dev/null)" || result='ERR|'
-    code="${result%%|*}"; next="${result#*|}"
-    printf '  %s  %s\n' "$code" "$url"
-    [ -n "$next" ] || break
-    url="$next"; hop=$((hop+1))
-  done
-}
-print_plan(){
-  local url="$1"
-  echo "=== DOWVIDEO V14 PLAN ==="
-  printf 'URL: %s\nOUT: %s\nPreset: %s\nAudio-only: %s\nSubtitles: %s\nChapters: %s\n' "$url" "$OUT" "$CLI_PRESET" "$CLI_AUDIO" "$CLI_SUBS" "$CLI_CHAPTERS"
-  printf 'HLS fragments: %s\nRetries: %s\nResume: %s\nRate limit: %s\n' "$CONCURRENT_FRAGS" "$MAX_RETRIES" "$CLI_RESUME" "${CLI_RATE:-unlimited}"
-  echo 'Fallback: yt-dlp direct -> X-RAY HTML/iframe -> validated yt-dlp/FFmpeg.'
-  echo 'Plan mode does not fetch or download the media.'
-}
-watch_url(){
-  local url="$1" interval="$WATCH_INTERVAL" count="$WATCH_COUNT" attempt=0
-  local old_suppress="$SUPPRESS_FAILED"
-  SUPPRESS_FAILED=1
-  echo "Watch started: interval=${interval}s; count=${count:-0 (infinite)}"
-  while :; do
-    attempt=$((attempt+1))
-    printf '\n[WATCH %s] %s\n' "$attempt" "$(date -Iseconds 2>/dev/null)"
-    if auto_download "$url"; then
-      SUPPRESS_FAILED="$old_suppress"; green 'Media đã tải hợp lệ; dừng watch.'; return 0
-    fi
-    if [ "$count" -gt 0 ] && [ "$attempt" -ge "$count" ]; then
-      SUPPRESS_FAILED="$old_suppress"; record_failed "$url" "watch_exhausted"; yellow 'Đã hết số lần thử.'; return 1
-    fi
-    echo "Thử lại sau $interval giây. Ctrl-C để dừng."
-    sleep "$interval" || { SUPPRESS_FAILED="$old_suppress"; return 130; }
-  done
-}
-resume_queue(){
-  local found=0
-  echo "Queue resume states:"
-  for f in "$CACHE"/queue_state_*.tsv; do
-    [ -f "$f" ] || continue
-    found=1
-    printf '  %s\n' "$f"
-  done
-  [ "$found" = 1 ] || echo '  Không có queue đang dở. Chạy lại batch FILE để tiếp tục.'
-}
-
-if [ -n "$SUBCMD" ]; then
-  case "$SUBCMD" in
-    inspect) valid_url "$CLI_URL" || { red 'Cần URL.'; exit 2; }; need_tools || exit 1; analyze_url "$CLI_URL"; exit $?;;
-    fetch) valid_url "$CLI_URL" || { red 'Cần URL.'; exit 2; }; need_tools || exit 1; auto_download "$CLI_URL"; exit $?;;
-    batch) [ -n "$CLI_QUEUE" ] || { red 'Cần file queue.'; exit 2; }; need_tools || exit 1; queue_run "$CLI_QUEUE"; exit $?;;
-    doctor) doctor; exit $?;;
-    validate-all) need_tools || exit 1; validate_all; exit $?;;
-    retry-failed) need_tools || exit 1; retry_failed; exit $?;;
-    url-type) valid_url "$CLI_URL" || { red 'Cần URL.'; exit 2; }; url_type "$CLI_URL"; exit 0;;
-    stats) show_stats; exit 0;;
-    cleanup) cleanup_cache; exit $?;;
-    wizard) run_wizard; exit $?;;
-    self-test) self_test; exit $?;;
-    watch) valid_url "$CLI_URL" || { red 'URL không hợp lệ.'; exit 2; }; need_tools || exit 1; watch_url "$CLI_URL"; exit $?;;
-    plan) valid_url "$CLI_URL" || { red 'URL không hợp lệ.'; exit 2; }; print_plan "$CLI_URL"; exit 0;;
-    resume) resume_queue; exit 0;;
-  esac
-fi
-if [ "$NON_INTERACTIVE" = 1 ]; then [ "$CLI_STATS" = 1 ] && { show_stats; exit; }; [ "$CLI_CLEANUP" = 1 ] && { cleanup_cache; exit; }; need_tools || exit 1; [ -n "$CLI_QUEUE" ] && { queue_run "$CLI_QUEUE"; exit $?; }; [ -n "$CLI_URL" ] || { usage; exit 2; }; valid_url "$CLI_URL" || exit 2; if [ "$CLI_AUTO" = 1 ]; then auto_download "$CLI_URL"; else analyze_url "$CLI_URL"; fi; exit $?; fi
-disk_free_mb(){
-  local k
-  k="$(df -Pk "$OUT" 2>/dev/null | awk 'NR==2 {print $4; exit}')"
-  case "$k" in ''|*[!0-9]*) printf '?';; *) awk -v k="$k" 'BEGIN{printf "%.0f",k/1024}';; esac
-}
-color_enabled(){ [ "$NO_COLOR" != 1 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; }
-paint(){ local c="$1"; shift; if color_enabled; then printf '\033[%sm%s\033[0m' "$c" "$*"; else printf '%s' "$*"; fi; }
-term_width(){
-  local dims w
-  dims="$(stty size 2>/dev/null || true)"
-  w="${dims##* }"
-  case "$w" in ''|*[!0-9]*) w="$(tput cols 2>/dev/null || true)";; esac
-  case "$w" in ''|*[!0-9]*) w=40;; esac
-  # Conservative cap: many Android terminal windows report more columns than
-  # the visible font can actually display. A 44-column layout avoids wrapping.
-  [ "$w" -gt 44 ] && w=44
-  [ "$w" -lt 32 ] && w=32
-  TERM_WIDTH="$w"
-}
-rule(){ printf '%*s\n' "$TERM_WIDTH" '' | tr ' ' '='; }
-heading(){ printf '\n'; paint '1;38;5;45' "== $1 =="; printf '\n'; }
-menu_item(){ printf '  '; paint '1;38;5;220' "$(printf '%02d' "$1")"; printf '  %s\n' "$2"; }
-menu_stats(){
-  local free n=0 ok=0 fail=0 bytes=0 failed=0
-  free="$(disk_free_mb)"
-  if [ -s "$HISTORY" ]; then read -r n ok fail bytes < <(awk -F '\t' '{n++;b+=$5;if($4=="ok")o++;else f++}END{printf "%d %d %d %.2f",n+0,o+0,f+0,b/1073741824}' "$HISTORY"); fi
-  [ -f "$FAILED_Q" ] && failed="$(wc -l < "$FAILED_Q" | tr -d ' ')"
-  printf '  '; paint '38;5;45' '[*]'; printf '  '; paint '1' 'SYSTEM STATUS'; printf '\n'
-  printf '  Storage: %s MB free\n' "$free"
-  printf '  Downloads: %s  OK:%s  ERR:%s\n' "$n" "$ok" "$fail"
-  printf '  Failed: %s  HLS fragments: %s\n' "$failed" "$CONCURRENT_FRAGS"
-  printf '  Preset: %s  Audio:%s  Meta:%s\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META"
-  local short_out="$OUT"
-  short_out="${short_out/#$HOME/~}"
-  [ "${#short_out}" -gt 28 ] && short_out="...${short_out: -25}"
-  printf '  Save: %s\n' "$short_out"
-  printf '  Downloaded: %s GB\n' "$bytes"
-}
-render_menu(){
-  term_width
-  if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then printf '\033[H\033[2J'; fi
-  printf '\n'; rule; printf '\n'
-  paint '1;38;5;45' '       D O W V I D E O'; printf '\n'
-  paint '38;5;244' '          V14.0.0 / TERMUX'; printf '\n\n'
-  menu_stats; rule
-  heading '01 ANALYZE'
-  menu_item 1 'X-RAY page scanner'; menu_item 2 'Verify media candidate'; menu_item 10 'HTTP diagnostics'; menu_item 18 'URL type detector'
-  heading '02 DOWNLOAD'
-  menu_item 3 'Smart AUTO download'; menu_item 4 'Verified HLS / DASH'; menu_item 5 'Format browser'; menu_item 11 'Batch queue (sequential)'
-  heading '03 LIBRARY & MAINTENANCE'
-  menu_item 8 'Candidate report'; menu_item 12 'Download history'; menu_item 13 'Statistics'; menu_item 14 'Clean temporary cache'; menu_item 16 'Validate downloaded files'; menu_item 17 'Retry failed URLs'
-  heading '04 SYSTEM & PREFERENCES'
-  menu_item 6 'Check dependencies'; menu_item 7 'Update Termux packages'; menu_item 15 'System doctor'; menu_item 19 'Quality preset'; menu_item 20 'Audio-only mode'; menu_item 21 'Metadata sidecar'; menu_item 22 'Android notifications'; menu_item 23 'Setup wizard'; menu_item 24 'Self-test'; menu_item 25 'View configuration'; menu_item 26 'Watch URL'; menu_item 27 'Plan URL'; menu_item 28 'Resume queue'; menu_item 29 'Toggle subtitles'; menu_item 30 'Toggle chapters'; menu_item 31 'Toggle resume'
-  rule; printf '  '; paint '1;38;5;82' '00'; printf '  Exit\n'; rule
-  printf '\n  '; paint '1;38;5;45' 'SELECT'; printf '  [00-25] > '
-}
-run_wizard(){
-  local v tmp
-  echo '=== DOWVIDEO SETUP ==='
-  printf 'Output folder [%s]: ' "$OUT"; IFS= read -r v; [ -n "$v" ] && OUT="$v"
-  printf 'HLS fragments 4..16 [%s]: ' "$CONCURRENT_FRAGS"; IFS= read -r v
-  if [[ "$v" =~ ^[0-9]+$ ]]; then [ "$v" -lt 4 ] && v=4; [ "$v" -gt 16 ] && v=16; CONCURRENT_FRAGS="$v"; fi
-  printf 'Minimum free MB [%s]: ' "$MIN_FREE_MB"; IFS= read -r v; [[ "$v" =~ ^[0-9]+$ ]] && MIN_FREE_MB="$v"
-  printf 'Preset [best/1080p/720p/480p/worst/audio] [%s]: ' "$CLI_PRESET"; IFS= read -r v
-  case "$v" in best|1080p|720p|480p|worst|audio) CLI_PRESET="$v";; esac
-  mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
-  { printf '# dowvideo V14.0.0 config\n'; printf 'DOWVIDEO_OUT=%q\n' "$OUT"; printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\n' "$CONCURRENT_FRAGS"; printf 'DOWVIDEO_MIN_FREE_MB=%q\n' "$MIN_FREE_MB"; printf 'DOWVIDEO_DEFAULT_PRESET=%q\n' "$CLI_PRESET"; printf 'DOWVIDEO_META=%q\n' "$CLI_META"; printf 'DOWVIDEO_NOTIFY=%q\n' "$CLI_NOTIFY"; } > "$tmp"
-  chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu cấu hình: $CONF"
+  {
+    printf '# dowvideo V14.0.0 config\n'
+    printf 'DOWVIDEO_OUT=%q\n' "$OUT"
+    printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\n' "$CONCURRENT_FRAGS"
+    printf 'DOWVIDEO_ADAPTIVE_FRAGS=%q\n' "$ADAPTIVE_FRAGS"
+    printf 'DOWVIDEO_MIN_FREE_MB=%q\n' "$MIN_FREE_MB"
+    printf 'DOWVIDEO_DEFAULT_PRESET=%q\n' "$CLI_PRESET"
+    printf 'DOWVIDEO_META=%q\n' "$CLI_META"
+    printf 'DOWVIDEO_NOTIFY=%q\n' "$CLI_NOTIFY"
+  } > "$tmp"
+  chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu: $CONF"
 }
 show_current_settings(){
   printf 'APP=%s\nOUT=%s\nCACHE=%s\nCONF=%s\n' "$APP" "$OUT" "$CACHE" "$CONF"
@@ -546,6 +464,7 @@ show_menu(){
       29) [ "$CLI_SUBS" = 1 ] && CLI_SUBS=0 || CLI_SUBS=1; echo "Subtitles=$CLI_SUBS"; pause;;
       30) [ "$CLI_CHAPTERS" = 1 ] && CLI_CHAPTERS=0 || CLI_CHAPTERS=1; echo "Chapters=$CLI_CHAPTERS"; pause;;
       31) [ "$CLI_RESUME" = 1 ] && CLI_RESUME=0 || CLI_RESUME=1; echo "Resume=$CLI_RESUME"; pause;;
+      32) [ "$ADAPTIVE_FRAGS" = 1 ] && ADAPTIVE_FRAGS=0 || ADAPTIVE_FRAGS=1; echo "Adaptive=$ADAPTIVE_FRAGS"; pause;;
       00|0) exit 0;; *) red 'Lựa chọn không hợp lệ.'; sleep 1;;
     esac
   done
