@@ -320,7 +320,32 @@ download_direct(){ need_tools || return; ask_url || return; auto_download "$INPU
 hls_download(){ need_tools || return; local u ref name; [ -s "$VERIFIED" ] || { ask_url || return; probe "$INPUT_URL" "${PAGE_URL:-}" AUTO || return 1; }; u=$(head -1 "$VERIFIED"); ref=''; [ -s "$VERIFIED_REF" ] && ref=$(head -1 "$VERIFIED_REF"); printf 'Tên file: '; read -r name; [ -n "$name" ] || name="media_$(date +%Y%m%d_%H%M%S)"; DRY_RUN=0; ffmpeg_download "$u" "$ref"; }
 show_formats(){ need_tools || return; ask_url || return; yt-dlp -F "$INPUT_URL"; }
 http_diag(){ ask_url || return; curl -ILsS --max-time 20 -A "$(get_ua)" "$INPUT_URL" | grep -Ei 'HTTP/|content-type:|content-length:|accept-ranges:|location:'|tail -12; }
-check_tools(){ local x; for x in curl python yt-dlp ffmpeg ffprobe aria2c chromium N_m3u8DL-RE; do command -v "$x" >/dev/null 2>&1 && green "$x: OK" || yellow "$x: chưa cài"; done; }
+check_tools(){
+  local x missing=0
+  echo '=== Công cụ BẮT BUỘC ==='
+  for x in bash curl python yt-dlp ffmpeg ffprobe sha256sum; do
+    if command -v "$x" >/dev/null 2>&1; then
+      green "[OK] $x: $(command -v "$x")"
+    else
+      red "[THIẾU] $x"
+      missing=1
+    fi
+  done
+  [ "$missing" -eq 0 ] && green 'Đã đủ công cụ bắt buộc.' || yellow 'Chọn mục 07 để cài/cập nhật các gói cơ bản.'
+}
+check_optional_tools(){
+  local x found=0
+  echo '=== Công cụ TÙY CHỌN (không bắt buộc) ==='
+  for x in aria2c chromium chromium-browser N_m3u8DL-RE node termux-notification; do
+    if command -v "$x" >/dev/null 2>&1; then
+      green "[CÓ] $x: $(command -v "$x")"
+      found=1
+    else
+      yellow "[CHƯA CÀI] $x"
+    fi
+  done
+  [ "$found" -eq 1 ] || yellow 'Không có công cụ tùy chọn; DowVideo vẫn chạy với bộ công cụ bắt buộc.'
+}
 update_tools(){ pkg update -y && pkg upgrade -y && pkg install -y curl python ffmpeg yt-dlp; }
 show_report(){ [ -s "$CANDIDATES" ] && cat "$CANDIDATES" || yellow 'Chưa có báo cáo.'; }
 show_history(){ [ -s "$HISTORY" ] && tail -n30 "$HISTORY" || yellow 'Chưa có lịch sử.'; }
@@ -692,7 +717,7 @@ show_menu(){
     case "$choice" in
       1) analyze_page; pause;; 2) verify_candidate; pause;; 3) download_direct; pause;;
       4) hls_download; pause;; 5) show_formats; pause;; 6) check_tools; pause;;
-      7) update_tools; pause;; 8) show_report; pause;; 10) http_diag; pause;;
+      7) update_tools; pause;; 8) show_report; pause;; 9) check_optional_tools; pause;; 10) http_diag; pause;;
       11) printf 'Queue file: '; IFS= read -r q; queue_run "$q"; pause;;
       12) show_history; pause;; 13) show_stats; pause;; 14) cleanup_cache; pause;;
       15) doctor; pause;; 16) validate_all; pause;; 17) retry_failed; pause;;
