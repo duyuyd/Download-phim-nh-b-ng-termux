@@ -347,6 +347,7 @@ check_optional_tools(){
   browser="$(command -v chromium-browser 2>/dev/null || command -v chromium 2>/dev/null || true)"
   if [ -n "$browser" ]; then
     green "[CÓ] Chromium: $browser (chromium/chromium-browser dùng chung)"
+    found=1
   else
     yellow '[CHƯA CÀI] Chromium (cung cấp lệnh chromium-browser)'
   fi
