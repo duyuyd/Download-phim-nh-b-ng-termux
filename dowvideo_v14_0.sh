@@ -158,6 +158,14 @@ case "$CONCURRENT_FRAGS" in ''|*[!0-9]*) CONCURRENT_FRAGS=12;; esac
 [ "$CONCURRENT_FRAGS" -gt 16 ] && CONCURRENT_FRAGS=16
 mkdir -p "$CACHE" "$BASE" "$(dirname "$CONF")" "$(dirname "$HISTORY")"
 [ -f "$CONF" ] && . "$CONF"
+if [ "$PRESET_SET" = 0 ] && [ -n "${DOWVIDEO_DEFAULT_PRESET:-}" ]; then CLI_PRESET="$DOWVIDEO_DEFAULT_PRESET"; fi
+if [ "$AUDIO_SET" = 0 ] && [ "${DOWVIDEO_AUDIO:-0}" = 1 ]; then CLI_AUDIO=1; fi
+if [ "$META_SET" = 0 ] && [ "${DOWVIDEO_META:-0}" = 1 ]; then CLI_META=1; fi
+if [ "$NOTIFY_SET" = 0 ] && [ "${DOWVIDEO_NOTIFY:-0}" = 1 ]; then CLI_NOTIFY=1; fi
+[ -n "${DOWVIDEO_SUBS:-}" ] && [ "$CLI_SUBS" = 0 ] && CLI_SUBS="$DOWVIDEO_SUBS"
+[ -n "${DOWVIDEO_CHAPTERS:-}" ] && [ "$CLI_CHAPTERS" = 0 ] && CLI_CHAPTERS="$DOWVIDEO_CHAPTERS"
+[ -n "${DOWVIDEO_RESUME:-}" ] && CLI_RESUME="$DOWVIDEO_RESUME"
+[ -n "${DOWVIDEO_ADAPTIVE_FRAGS:-}" ] && ADAPTIVE_FRAGS="$DOWVIDEO_ADAPTIVE_FRAGS"
 [ -n "${DOWVIDEO_OUT:-}" ] && OUT="$DOWVIDEO_OUT"
 [ ! -d "$HOME/storage/downloads" ] && [ -z "${DOWVIDEO_OUT:-}" ] && OUT="$BASE"
 mkdir -p "$OUT" "$CACHE/jobs" "$(dirname "$FAILED_Q")"
@@ -475,6 +483,12 @@ run_wizard(){
   printf 'Minimum free MB [%s]: ' "$MIN_FREE_MB"; IFS= read -r v; [[ "$v" =~ ^[0-9]+$ ]] && MIN_FREE_MB="$v"
   printf 'Preset [best/1080p/720p/480p/worst/audio] [%s]: ' "$CLI_PRESET"; IFS= read -r v
   case "$v" in best|1080p|720p|480p|worst|audio) CLI_PRESET="$v";; esac
+  printf 'Subtitles y/N [%s]: ' "$CLI_SUBS"; IFS= read -r v
+  case "$v" in y|Y|yes|YES) CLI_SUBS=1;; n|N|no|NO) CLI_SUBS=0;; esac
+  printf 'Split chapters y/N [%s]: ' "$CLI_CHAPTERS"; IFS= read -r v
+  case "$v" in y|Y|yes|YES) CLI_CHAPTERS=1;; n|N|no|NO) CLI_CHAPTERS=0;; esac
+  printf 'Resume partial downloads y/N [%s]: ' "$CLI_RESUME"; IFS= read -r v
+  case "$v" in y|Y|yes|YES) CLI_RESUME=1;; n|N|no|NO) CLI_RESUME=0;; esac
   mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
   {
     printf '# dowvideo V14.0.0 config\n'
@@ -483,14 +497,14 @@ run_wizard(){
     printf 'DOWVIDEO_ADAPTIVE_FRAGS=%q\n' "$ADAPTIVE_FRAGS"
     printf 'DOWVIDEO_MIN_FREE_MB=%q\n' "$MIN_FREE_MB"
     printf 'DOWVIDEO_DEFAULT_PRESET=%q\n' "$CLI_PRESET"
+    printf 'DOWVIDEO_AUDIO=%q\n' "$CLI_AUDIO"
     printf 'DOWVIDEO_META=%q\n' "$CLI_META"
     printf 'DOWVIDEO_NOTIFY=%q\n' "$CLI_NOTIFY"
-    printf 'DOWVIDEO_AUDIO=%q\n' "$CLI_AUDIO"
     printf 'DOWVIDEO_SUBS=%q\n' "$CLI_SUBS"
     printf 'DOWVIDEO_CHAPTERS=%q\n' "$CLI_CHAPTERS"
     printf 'DOWVIDEO_RESUME=%q\n' "$CLI_RESUME"
   } > "$tmp"
-  chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu: $CONF"
+  chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu cấu hình: $CONF"
 }
 show_current_settings(){
   printf 'APP=%s\nOUT=%s\nCACHE=%s\nCONF=%s\n' "$APP" "$OUT" "$CACHE" "$CONF"
