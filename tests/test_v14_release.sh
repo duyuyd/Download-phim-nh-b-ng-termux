@@ -14,7 +14,7 @@ bash -n dowvideo_v12_0.sh
 bash -n dowvideo_v14_0.sh
 
 echo "[2/10] Version and help"
-[[ "$(bash dowvideo_v14_0.sh --version)" == "dowvideo V14.0.0" ]]
+[[ "$(bash dowvideo_v14_0.sh --version)" == "dowvideo V14.0.1" ]]
 bash dowvideo_v14_0.sh --help | grep -q "queue-check"
 
 echo "[3/10] URL classifier"
@@ -25,7 +25,7 @@ echo "[3/10] URL classifier"
 
 echo "[4/10] Plan command performs no download"
 plan="$(bash dowvideo_v14_0.sh plan https://example.test/movie)"
-grep -q "DOWVIDEO V14.0.0 PLAN" <<< "$plan"
+grep -q "DOWVIDEO V14.0.1 PLAN" <<< "$plan"
 grep -q "Plan only: no page request" <<< "$plan"
 plan_flag="$(bash dowvideo_v14_0.sh --plan --url https://example.test/movie)"
 grep -q "Plan only: no page request" <<< "$plan_flag"
