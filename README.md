@@ -31,9 +31,9 @@
 - **Queue:** Hỗ trợ danh sách TSV hoặc JSON; xử lý tuần tự để giảm xung đột trên Android.
 - **Lịch sử và báo cáo:** Lưu kết quả trong cache riêng của Termux.
 
-## DowVideo V14.0.2 — Termux media manager
+## DowVideo V14.0.3 — Termux media manager
 
-V14.0.2 is built on the V12 downloader core and incorporates the safe parts of the V13 proposal. The V13 snippet was not copied as-is: its positional watch parser, resume cursor, unbounded adaptive probe, and missing command wiring were corrected in V14.
+V14.0.3 is built on the V12 downloader core and incorporates the safe parts of the V13 proposal. The V13 snippet was not copied as-is: its positional watch parser, resume cursor, unbounded adaptive probe, and missing command wiring were corrected in V14.
 
 ### What is new in V14
 
@@ -66,6 +66,15 @@ bash dowvideo_v14_0.sh
 ```
 
 Downloads go to `~/storage/downloads` after storage permission is granted. Without that folder, the script falls back to `~/downloads`.
+
+### Protected-source handling (V14.0.3)
+
+V14.0.3 adds an access guard that identifies common CAPTCHA, DRM, login-wall and HTTP 403/401 responses. When detected, the downloader reports the category and stops automatic retries/fallbacks instead of repeatedly requesting a protected endpoint.
+
+- CAPTCHA: complete verification yourself on the official site; DowVideo does not solve or bypass it.
+- DRM: use the service's official authorized player/app; DowVideo does not remove or decrypt DRM.
+- Login: sign in directly with the provider. A user-supplied cookie file is supported only for content the account is entitled to access and only where the provider permits downloading. Never share cookie files; they contain session credentials.
+- Access denied: check your entitlement or contact the content owner. Do not use proxy rotation or session spoofing to evade restrictions.
 
 ### Install all missing optional tools
 
