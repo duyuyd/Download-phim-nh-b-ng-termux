@@ -24,6 +24,8 @@ jobs:
           bash -n dowvideo_v10_1.sh
           bash -n dowvideo_v12_0.sh
           bash -n dowvideo_v14_0.sh
+          bash -n dowvideo_v16_0.sh
+          bash tests/test_v16_release.sh
           bash dowvideo_v10_1.sh --help
           bash tests/test_v12_release.sh
           bash tests/test_v14_release.sh
