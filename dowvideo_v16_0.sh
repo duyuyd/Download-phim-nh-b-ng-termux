@@ -563,6 +563,7 @@ auto_scan(){
         return 3
       fi
       [[ "$nested_code" == 2* ]] || continue
+      : > "$extra"
       _extract "$CACHE/nested.html" "$url" "$extra" >/dev/null 2>&1 || true
       [ -s "$extra" ] && cat "$extra" >> "$cand"
     done < "$urls_file"
