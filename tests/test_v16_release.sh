@@ -77,6 +77,7 @@ grep -q '^DOWVIDEO_USE_FLOCK=' "$HOME/.config/dowvideo/config"
 
 echo "[9/10] Self-test and safe access-block classifier"
 selftest_log="$(bash dowvideo_v16_0.sh self-test 2>&1)"
+printf '%s\n' "$selftest_log"
 grep -q "access guard detects CAPTCHA" <<< "$selftest_log"
 grep -q "access guard detects DRM" <<< "$selftest_log"
 grep -q "access guard detects login wall" <<< "$selftest_log"
