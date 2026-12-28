@@ -716,6 +716,22 @@ self_test(){
   _extract "$tmp/test.html" "https://example.test/watch" "$tmp/out.tsv" >/dev/null 2>&1 && grep -q 'v.mp4' "$tmp/out.tsv" && green '[OK] X-RAY' || { red '[FAIL] X-RAY'; fail=1; }
   printf abc > "$tmp/bad.mp4"
   if command -v ffprobe >/dev/null 2>&1; then validate_file "$tmp/bad.mp4" && { red '[FAIL] validator accepted junk'; fail=1; } || green '[OK] validator rejects junk'; else yellow '[SKIP] ffprobe unavailable'; fi
+
+  printf '%s\\n' 'Please complete CAPTCHA verification' > "$tmp/captcha.html"
+  if classify_access_block "$tmp/captcha.html" '' ''; then
+    [ "$BLOCK_KIND" = CAPTCHA ] && green '[OK] access guard detects CAPTCHA' || { red '[FAIL] CAPTCHA classification'; fail=1; }
+  else red '[FAIL] CAPTCHA not detected'; fail=1; fi
+  printf '%s\\n' 'Content protection: Widevine DRM' > "$tmp/drm.html"
+  if classify_access_block "$tmp/drm.html" '' ''; then
+    [ "$BLOCK_KIND" = DRM ] && green '[OK] access guard detects DRM' || { red '[FAIL] DRM classification'; fail=1; }
+  else red '[FAIL] DRM not detected'; fail=1; fi
+  printf '%s\\n' 'Sign in required' > "$tmp/login.html"
+  if classify_access_block "$tmp/login.html" '' ''; then
+    [ "$BLOCK_KIND" = LOGIN ] && green '[OK] access guard detects login wall' || { red '[FAIL] login classification'; fail=1; }
+  else red '[FAIL] login wall not detected'; fail=1; fi
+  if classify_access_block '' '' 403; then
+    [ "$BLOCK_KIND" = ACCESS ] && green '[OK] access guard detects HTTP 403' || { red '[FAIL] HTTP 403 classification'; fail=1; }
+  else red '[FAIL] HTTP 403 not detected'; fail=1; fi
   rm -rf "$tmp"
   [ "$fail" -eq 0 ] && green 'SELF-TEST PASS' || red 'SELF-TEST FAIL'
   return "$fail"
