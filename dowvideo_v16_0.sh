@@ -361,13 +361,13 @@ format_selector(){
 adaptive_fragments(){
   local url="$1" result speed elapsed half
   [ "$ADAPTIVE_FRAGS" = 0 ] && { printf '%s' "$CONCURRENT_FRAGS"; return 0; }
-  pick_ua
+  UA="$(get_ua)"
   if [ "$ADAPTIVE_FRAGS" = 2 ]; then
     local -a probe_args=(-L -sS --range 0-131071 --max-filesize 262144 --max-time 10 -A "$UA" -o /dev/null -w '%{speed_download}|%{time_total}')
     [ -n "$CLI_PROXY" ] && probe_args+=(--proxy "$CLI_PROXY")
     [ -n "$CLI_COOKIES" ] && probe_args+=(--cookie "$CLI_COOKIES")
-    result="$(curl "\${probe_args[@]}" "$url" 2>/dev/null)" || result=''
-    speed="\${result%%|*}"; elapsed="\${result#*|}"
+    result="$(curl "${probe_args[@]}" "$url" 2>/dev/null)" || result=''
+    speed="${result%%|*}"; elapsed="${result#*|}"
     case "$speed:$elapsed" in *[!0-9.:]*|:*) printf '%s' "$CONCURRENT_FRAGS"; return 0;; esac
     if awk -v s="$speed" -v t="$elapsed" 'BEGIN{exit !((s+0)<512000 || (t+0)>4.0)}'; then
       printf '4'
@@ -381,7 +381,7 @@ adaptive_fragments(){
   local -a probe_args=(-L -sS --range 0-4095 --max-filesize 65536 --max-time 8 -A "$UA" -o /dev/null -w '%{time_starttransfer}')
   [ -n "$CLI_PROXY" ] && probe_args+=(--proxy "$CLI_PROXY")
   [ -n "$CLI_COOKIES" ] && probe_args+=(--cookie "$CLI_COOKIES")
-  elapsed="$(curl "\${probe_args[@]}" "$url" 2>/dev/null)" || elapsed=''
+  elapsed="$(curl "${probe_args[@]}" "$url" 2>/dev/null)" || elapsed=''
   case "$elapsed" in ''|*[!0-9.]*) printf '%s' "$CONCURRENT_FRAGS"; return 0;; esac
   if awk -v t="$elapsed" 'BEGIN{exit !(t>4.0)}'; then
     printf '4'
@@ -506,7 +506,7 @@ aria2_download(){
   [ -n "$CLI_RATE" ] && args+=(--max-overall-download-limit="$CLI_RATE")
   [ -n "$CLI_PROXY" ] && args+=(--all-proxy="$CLI_PROXY")
   [ -n "$CLI_COOKIES" ] && args+=(--load-cookies="$CLI_COOKIES")
-  pick_ua; args+=(--header="User-Agent: $UA")
+  UA="$(get_ua)"; args+=(--header="User-Agent: $UA")
   echo '[ENGINE] aria2c — direct media file'
   aria2c "${args[@]}" "$url" > "$work/aria2.log" 2>&1
   rc=$?
@@ -530,7 +530,7 @@ auto_scan(){
   local visited="$CACHE/visited_iframes.txt"
   local -a a
   echo '[AUTO] Đọc HTML công khai...'
-  pick_ua
+  UA="$(get_ua)"
   a=(-sS -L --compressed --max-time 30 --max-redirs 8 -A "$UA" -D "$CACHE/auto.headers")
   [ -n "$CLI_PROXY" ] && a+=(--proxy "$CLI_PROXY")
   [ -n "$CLI_COOKIES" ] && a+=(--cookie "$CLI_COOKIES")
@@ -556,7 +556,7 @@ auto_scan(){
       printf '%s\n' "$url" >> "$visited"
       fetched=$((fetched+1))
       [ "$fetched" -le 8 ] || break
-      pick_ua
+      UA="$(get_ua)"
       nested_code="$(curl -sS -L --compressed --max-time 15 --max-redirs 5 -A "$UA" -e "$ref" -D "$CACHE/nested.headers" -o "$CACHE/nested.html" -w '%{http_code}' "$url" 2>/dev/null)" || nested_code=ERR
       if classify_access_block "$CACHE/nested.html" "$CACHE/nested.headers" "$nested_code"; then
         show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"
