@@ -58,7 +58,7 @@ json_result="$(bash dowvideo_v14_0.sh queue-check "$TMP/list.json")"
 grep -q "Queue hợp lệ: 1 mục" <<< "$json_result"
 
 echo "[8/10] Setup wizard writes config"
-printf '\\n\\n\\n\\n\\n\\n\\n\\n' | bash dowvideo_v14_0.sh wizard >"$TMP/wizard.log"
+printf '\n\n\n\n\n\n\n\n' | bash dowvideo_v14_0.sh wizard >"$TMP/wizard.log"
 test -s "$HOME/.config/dowvideo/config"
 grep -q '^DOWVIDEO_ADAPTIVE_FRAGS=' "$HOME/.config/dowvideo/config"
 grep -q '^DOWVIDEO_SUBS=' "$HOME/.config/dowvideo/config"
@@ -69,15 +69,15 @@ echo "[9/10] Self-test"
 bash dowvideo_v14_0.sh self-test
 
 echo "[10/10] Dashboard renders and exits"
-menu="$(printf '0\\n' | TERM=xterm bash dowvideo_v14_0.sh 2>&1)"
+menu="$(printf '0\n' | TERM=xterm bash dowvideo_v14_0.sh 2>&1)"
 grep -q "D O W V I D E O" <<< "$menu"
 grep -q "SYSTEM STATUS" <<< "$menu"
 grep -q "Watch URL" <<< "$menu"
 grep -q "Adaptive fragments toggle" <<< "$menu"
 if grep -Eq "render_menu: command not found|watch_url: command not found|print_plan: command not found|No such file or directory" <<< "$menu"; then
-  printf '%s\\n' "$menu"; exit 1
+  printf '%s\n' "$menu"; exit 1
 fi
-if grep -q $'\\033\\[' <<< "$menu"; then
+if grep -q $'\033\[' <<< "$menu"; then
   echo "unexpected ANSI escape in non-TTY smoke test" >&2; exit 1
 fi
 
