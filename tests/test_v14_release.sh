@@ -14,8 +14,9 @@ bash -n dowvideo_v12_0.sh
 bash -n dowvideo_v14_0.sh
 
 echo "[2/10] Version and help"
-[[ "$(bash dowvideo_v14_0.sh --version)" == "dowvideo V14.0.1" ]]
+[[ "$(bash dowvideo_v14_0.sh --version)" == "dowvideo V14.0.2" ]]
 bash dowvideo_v14_0.sh --help | grep -q "queue-check"
+bash dowvideo_v14_0.sh --help | grep -q "install-optional"
 
 echo "[3/10] URL classifier"
 [[ "$(bash dowvideo_v14_0.sh url-type https://cdn.example/video.m3u8)" == "HLS" ]]
@@ -25,7 +26,7 @@ echo "[3/10] URL classifier"
 
 echo "[4/10] Plan command performs no download"
 plan="$(bash dowvideo_v14_0.sh plan https://example.test/movie)"
-grep -q "DOWVIDEO V14.0.1 PLAN" <<< "$plan"
+grep -q "DOWVIDEO V14.0.2 PLAN" <<< "$plan"
 grep -q "Plan only: no page request" <<< "$plan"
 plan_flag="$(bash dowvideo_v14_0.sh --plan --url https://example.test/movie)"
 grep -q "Plan only: no page request" <<< "$plan_flag"
@@ -74,6 +75,7 @@ grep -q "D O W V I D E O" <<< "$menu"
 grep -q "SYSTEM STATUS" <<< "$menu"
 grep -q "Watch URL" <<< "$menu"
 grep -q "Adaptive fragments toggle" <<< "$menu"
+grep -q "Install missing optional tools" <<< "$menu"
 if grep -Eq "render_menu: command not found|watch_url: command not found|print_plan: command not found|No such file or directory" <<< "$menu"; then
   printf '%s\n' "$menu"; exit 1
 fi
@@ -93,5 +95,19 @@ grep -q "aria2c:" <<< "$optional_menu"
 if grep -q "Lựa chọn không hợp lệ" <<< "$optional_menu"; then
   echo "menu item 09 is not wired" >&2; exit 1
 fi
+
+echo "[12/12] Optional tool installer is wired and architecture-aware"
+grep -q '^install_optional_tools(){' dowvideo_v14_0.sh
+grep -q '^install_nodejs(){' dowvideo_v14_0.sh
+grep -q '^install_chromium(){' dowvideo_v14_0.sh
+grep -q '^install_nm3u8dlre(){' dowvideo_v14_0.sh
+grep -q 'pkg install -y nodejs-lts' dowvideo_v14_0.sh
+grep -q 'pkg install -y x11-repo' dowvideo_v14_0.sh
+grep -q 'pkg install -y chromium' dowvideo_v14_0.sh
+grep -q 'android-bionic-arm64' dowvideo_v14_0.sh
+grep -q 'android-bionic-x64' dowvideo_v14_0.sh
+grep -q 'LD_LIBRARY_PATH' dowvideo_v14_0.sh
+grep -q 'install-optional) install_optional_tools' dowvideo_v14_0.sh
+grep -q '34) install_optional_tools; pause' dowvideo_v14_0.sh
 
 echo "V14 RELEASE CHECKS PASSED"
