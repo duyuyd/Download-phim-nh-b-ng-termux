@@ -14,7 +14,7 @@ bash -n dowvideo_v12_0.sh
 bash -n dowvideo_v14_0.sh
 
 echo "[2/10] Version and help"
-[[ "$(bash dowvideo_v14_0.sh --version)" == "dowvideo V14.0.2" ]]
+[[ "$(bash dowvideo_v14_0.sh --version)" == "dowvideo V14.0.3" ]]
 bash dowvideo_v14_0.sh --help | grep -q "queue-check"
 bash dowvideo_v14_0.sh --help | grep -q "install-optional"
 
@@ -26,7 +26,7 @@ echo "[3/10] URL classifier"
 
 echo "[4/10] Plan command performs no download"
 plan="$(bash dowvideo_v14_0.sh plan https://example.test/movie)"
-grep -q "DOWVIDEO V14.0.2 PLAN" <<< "$plan"
+grep -q "DOWVIDEO V14.0.3 PLAN" <<< "$plan"
 grep -q "Plan only: no page request" <<< "$plan"
 plan_flag="$(bash dowvideo_v14_0.sh --plan --url https://example.test/movie)"
 grep -q "Plan only: no page request" <<< "$plan_flag"
@@ -66,8 +66,13 @@ grep -q '^DOWVIDEO_SUBS=' "$HOME/.config/dowvideo/config"
 grep -q '^DOWVIDEO_CHAPTERS=' "$HOME/.config/dowvideo/config"
 grep -q '^DOWVIDEO_RESUME=' "$HOME/.config/dowvideo/config"
 
-echo "[9/10] Self-test"
-bash dowvideo_v14_0.sh self-test
+echo "[9/10] Self-test and safe access-block classifier"
+selftest_log="$(bash dowvideo_v14_0.sh self-test 2>&1)"
+grep -q "access guard detects CAPTCHA" <<< "$selftest_log"
+grep -q "access guard detects DRM" <<< "$selftest_log"
+grep -q "access guard detects login wall" <<< "$selftest_log"
+grep -q "access guard detects HTTP 403" <<< "$selftest_log"
+
 
 echo "[10/10] Dashboard renders and exits"
 menu="$(printf '0\n' | TERM=xterm bash dowvideo_v14_0.sh 2>&1)"
