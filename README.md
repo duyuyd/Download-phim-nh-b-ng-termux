@@ -31,13 +31,14 @@
 - **Queue:** Hỗ trợ danh sách TSV hoặc JSON; xử lý tuần tự để giảm xung đột trên Android.
 - **Lịch sử và báo cáo:** Lưu kết quả trong cache riêng của Termux.
 
-## DowVideo V14.0.0 — Termux media manager
+## DowVideo V14.0.1 — Termux media manager
 
-V14.0.0 is built on the V12 downloader core and incorporates the safe parts of the V13 proposal. The V13 snippet was not copied as-is: its positional watch parser, resume cursor, unbounded adaptive probe, and missing command wiring were corrected in V14.
+V14.0.1 is built on the V12 downloader core and incorporates the safe parts of the V13 proposal. The V13 snippet was not copied as-is: its positional watch parser, resume cursor, unbounded adaptive probe, and missing command wiring were corrected in V14.
 
 ### What is new in V14
 
 - Reorganized mobile dashboard with numbered groups and ASCII-only borders for Termux compatibility.
+- Fixed menu option 09: required tools (06) and optional tools (09) now have separate checks and handlers.
 - Watch mode with a minimum 30-second interval and optional attempt count.
 - Plan mode that prints the selected download path without requesting the page or media.
 - Queue validation for TSV and JSON using `queue-check FILE`; invalid URLs and tab/newline injection are rejected.
