@@ -198,7 +198,14 @@ _extract(){
   python "$analyzer" "$1" "$2" "$3"
 }
 analyze_url(){ local page="$1"; save_page "$page"; [ "$TRACE_REDIRECTS" = 1 ] && trace_redirects "$page"; echo '[1/3] Tải HTML công khai'; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$HTML" || return 1; echo '[2/3] Trích xuất'; _extract "$HTML" "$page" "$CANDIDATES" || return 1; echo '[3/3] Hoàn tất: '"$CANDIDATES"; }
-probe(){ local url="$1" ref="$2" kind="$3" body="$CACHE/probe.body" hdr="$CACHE/probe.hdr" code ctype; : > "$body"; : > "$hdr"; if [[ "$kind" == HLS || "$kind" == DASH ]]; then code=$(curl -LsS --compressed --max-time 20 --range 0-65535 -A "$(get_ua)" -e "$ref" -D "$hdr" -o "$body" -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; else code=$(curl -ILsS --max-time 15 -A "$(get_ua)" -e "$ref" -D "$hdr" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; fi; ctype=$(grep -i '^content-type:' "$hdr" | tail -1 | tr -d '\r'); echo "HTTP $code ${ctype:-}"; if head -c 8192 "$body" | grep -q '^#EXTM3U'; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if grep -Eqi '<MPD([ >])' "$body"; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if [[ "$code" == 2* ]] && [[ "$ctype" =~ (video/|octet-stream) ]]; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; return 1; }
+probe(){ local url="$1" ref="$2" kind="$3" body="$CACHE/probe.body" hdr="$CACHE/probe.hdr" code ctype; : > "$body"; : > "$hdr"; if [[ "$kind" == HLS || "$kind" == DASH ]]; then code=$(curl -LsS --compressed --max-time 20 --range 0-65535 -A "$(get_ua)" -e "$ref" -D "$hdr" -o "$body" -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; else code=$(curl -ILsS --max-time 15 -A "$(get_ua)" -e "$ref" -D "$hdr" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; fi; ctype=$(grep -i '^content-type:' "$hdr" | tail -1 | tr -d '\r'); echo "HTTP $code ${ctype:-}";
+  if [ "$VERIFY_TYPES" = 1 ] && [[ "$code" == 2* ]]; then
+    case "$kind" in
+      MEDIA) [[ "$ctype" =~ ^(video/|application/octet-stream|binary/octet-stream) ]] || { yellow "Content-Type không phải video: ${ctype:-unknown}"; return 1; };;
+      AUDIO) [[ "$ctype" =~ ^(audio/|application/octet-stream|binary/octet-stream) ]] || { yellow "Content-Type không phải audio: ${ctype:-unknown}"; return 1; };;
+    esac
+  fi
+  if head -c 8192 "$body" | grep -q '^#EXTM3U'; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if grep -Eqi '<MPD([ >])' "$body"; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if [[ "$code" == 2* ]] && [[ "$ctype" =~ (video/|octet-stream) ]]; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; return 1; }
 verify_candidate(){ [ -s "$CANDIDATES" ] || { red 'Chạy mục 1 trước.'; return 1; }; awk -F '\t' '{printf "%2d. %-24s %-7s %s\n",NR,$1,$2,$4}' "$CANDIDATES"; printf 'Chọn số: '; read -r n; [[ "$n" =~ ^[0-9]+$ ]] || return 1; IFS=$'\t' read -r status kind where url < <(sed -n "${n}p" "$CANDIDATES"); [[ "$status" == PLACEHOLDER* ]] && { red 'Placeholder.'; return 1; }; probe "$url" "${PAGE_URL:-}" "$kind"; }
 fingerprint(){ local f="$1" s h t; s=$(wc -c < "$f"|tr -d ' '); h=$(head -c 1048576 "$f"|sha256sum|awk '{print $1}'); t=$(tail -c 1048576 "$f"|sha256sum|awk '{print $1}'); printf '%s:%s:%s' "$s" "$h" "$t"; }
 validate_file(){ local f="$1" s d v; [ -s "$f" ] || return 1; s=$(wc -c < "$f"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" 2>/dev/null|head -1); if [ "$CLI_AUDIO" = 1 ] || [ "$CLI_PRESET" = audio ]; then v=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null|head -1); else v=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null|head -1); fi; [ -n "$v" ] && [ -n "$d" ] && [ "$s" -ge "$MIN_SIZE" ] && awk -v d="$d" -v m="$MIN_DURATION" 'BEGIN{exit !(d>=m)}'; }
@@ -294,14 +301,55 @@ check_tools(){ local x; for x in curl python yt-dlp ffmpeg ffprobe aria2c chromi
 update_tools(){ pkg update -y && pkg upgrade -y && pkg install -y curl python ffmpeg yt-dlp; }
 show_report(){ [ -s "$CANDIDATES" ] && cat "$CANDIDATES" || yellow 'Chưa có báo cáo.'; }
 show_history(){ [ -s "$HISTORY" ] && tail -n30 "$HISTORY" || yellow 'Chưa có lịch sử.'; }
-parse_queue(){ local f="$1" out="$2"; : > "$out"; if [[ "$f" == *.json ]]; then python - "$f" > "$out" <<'PY'
-import json,sys
-x=json.load(open(sys.argv[1],encoding='utf8')); x=x.get('items',x) if isinstance(x,dict) else x
-for v in x:
- if isinstance(v,str): print(v+'\tauto\t'+v)
- elif isinstance(v,dict) and v.get('url'): print(v['url']+'\t'+v.get('mode','auto')+'\t'+v.get('referer',v['url']))
+parse_queue(){
+  local file="$1" dest="$2"
+  : > "$dest"
+  if [[ "$file" == *.json ]]; then
+    python - "$file" > "$dest" <<'PY'
+import json, sys
+from urllib.parse import urlparse
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception as exc:
+    print(f"Queue JSON lỗi: {exc}", file=sys.stderr)
+    sys.exit(2)
+items = data.get("items", []) if isinstance(data, dict) else data
+if not isinstance(items, list):
+    print("Queue JSON phải là mảng URL hoặc object có items.", file=sys.stderr)
+    sys.exit(2)
+for item in items:
+    if isinstance(item, str):
+        url, mode, referer = item, "auto", item
+    elif isinstance(item, dict):
+        url = item.get("url", "")
+        mode = item.get("mode", "auto")
+        referer = item.get("referer", url)
+    else:
+        continue
+    if not all(isinstance(v, str) for v in (url, mode, referer)):
+        continue
+    if any(ch in v for v in (url, mode, referer) for ch in ("\\t", "\\r", "\\n")):
+        continue
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        continue
+    if mode not in ("auto", "xray"):
+        mode = "auto"
+    if not referer:
+        referer = url
+    print(f"{url}\\t{mode}\\t{referer}")
 PY
-else while IFS=$'\t' read -r u m r; do case "$u" in ''|'#'*) continue;; esac; valid_url "$u" && printf '%s\t%s\t%s\n' "$u" "${m:-auto}" "${r:-$u}" >> "$out"; done < "$f"; fi; }
+    return $?
+  fi
+  local url mode referer
+  while IFS=$'\\t' read -r url mode referer || [ -n "${url:-}" ]; do
+    url="${url%$'\\r'}"; mode="${mode%$'\\r'}"; referer="${referer%$'\\r'}"
+    case "$url" in ''|'#'*) continue;; esac
+    valid_url "$url" || continue
+    case "$mode" in auto|xray) ;; *) mode=auto;; esac
+    printf '%s\\t%s\\t%s\\n' "$url" "$mode" "${referer:-$url}" >> "$dest"
+  done < "$file"
+}
 queue_run(){
   local q="$1"
   [ -f "$q" ] || { red 'Không tìm thấy queue.'; return 1; }
