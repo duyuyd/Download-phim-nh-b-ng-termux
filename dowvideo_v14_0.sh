@@ -354,15 +354,17 @@ queue_run(){
   local q="$1"
   [ -f "$q" ] || { red 'Không tìm thấy queue.'; return 1; }
   parse_queue "$q" "$CACHE/queue.tsv" || return 1
-  local fingerprint qhash state_file u m r ok=0 fail=0 skipped=0 idx=0 start_idx=0
+  local fingerprint qhash state_file u m r ok=0 fail=0 skipped=0 idx=0 start_idx=0 resume_idx=0
   fingerprint="$(sha256sum "$q" | awk '{print $1}')"
   qhash="$(printf '%s' "$fingerprint" | sha256sum | awk '{print substr($1,1,20)}')"
   state_file="$CACHE/queue_state_$qhash.tsv"
+  if [ "$CLI_RESUME" = 0 ]; then rm -f "$state_file" "$state_file.tmp"; fi
   if [ "$CLI_RESUME" = 1 ] && [ -f "$state_file" ]; then
     start_idx="$(awk -F '\t' -v fp="$fingerprint" '$1=="fingerprint" && $2==fp {valid=1} $1=="idx" && valid {print $2; exit}' "$state_file")"
     case "$start_idx" in ''|*[!0-9]*) start_idx=0;; esac
     [ "$start_idx" -gt 0 ] && yellow "Resume: tiếp tục từ mục $((start_idx+1))."
   fi
+  resume_idx="$start_idx"
   if [ "$CLI_JOBS" -gt 1 ]; then
     yellow "Termux: queue vẫn chạy tuần tự để tránh xung đột tệp (jobs=$CLI_JOBS)."
   fi
