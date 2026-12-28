@@ -292,7 +292,7 @@ ffmpeg_download(){
   return "$rc"
 }
 auto_scan(){ local page="$1" cand="$CACHE/auto.tsv" extra="$CACHE/extra.tsv" status kind where url depth=0; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$CACHE/auto.html" || return 1; _extract "$CACHE/auto.html" "$page" "$cand" >/dev/null || return 1; while [ "$depth" -lt "$IFRAME_MAX_DEPTH" ]; do depth=$((depth+1)); while IFS=$'\t' read -r status kind where url; do [[ "$kind" == IFRAME || "$kind" == PLAYER ]] || continue; curl -fLsS --max-time 15 -A "$(get_ua)" -e "$page" "$url" -o "$CACHE/nested.html" 2>/dev/null || continue; _extract "$CACHE/nested.html" "$url" "$extra" >/dev/null 2>&1 || true; [ -s "$extra" ] && cat "$extra" >> "$cand"; done < "$cand"; done; awk -F '\t' '!seen[$4]++' "$cand" > "$CACHE/auto.unique"; mv "$CACHE/auto.unique" "$cand"; local count=0; while IFS=$'\t' read -r status kind where url; do [[ "$status" == PLACEHOLDER* ]] && continue; count=$((count+1)); [ "$count" -le "$MAX_CANDIDATES_TO_TRY" ] || break; case "$kind" in HLS|DASH|MEDIA) if probe "$url" "$page" "$kind"; then ytdlp_download "$url" "$page" && return 0; [[ "$kind" == HLS || "$kind" == DASH ]] && ffmpeg_download "$url" "$page" && return 0; fi;; IFRAME|PLAYER|LINK) ytdlp_download "$url" "$page" && return 0;; esac; done < "$cand"; return 1; }
-auto_download(){ local page="$1"; save_page "$page"; if [ "$DRY_RUN" = 1 ]; then analyze_url "$page"; return $?; fi; local work="$CACHE/plugin_$$"; mkdir -p "$work"; try_plugins "$page" "$page" "$work" && move_valid "$work" "$page" && return 0; ytdlp_download "$page" "$page" && return 0; auto_scan "$page"; local rc=$?; [ "$rc" -eq 0 ] || record_failed "$page" no_valid_media; return "$rc"; }
+auto_download(){ local page="$1"; save_page "$page"; if [ "$DRY_RUN" = 1 ]; then analyze_url "$page"; return $?; fi; local work="$CACHE/plugin_$"; mkdir -p "$work"; try_plugins "$page" "$page" "$work" && move_valid "$work" "$page" && return 0; ytdlp_download "$page" "$page" && return 0; auto_scan "$page"; local rc=$?; [ "$rc" -eq 0 ] || [ "$SUPPRESS_FAILED" = 1 ] || record_failed "$page" no_valid_media; return "$rc"; }
 download_direct(){ need_tools || return; ask_url || return; auto_download "$INPUT_URL"; }
 hls_download(){ need_tools || return; local u ref name; [ -s "$VERIFIED" ] || { ask_url || return; probe "$INPUT_URL" "${PAGE_URL:-}" AUTO || return 1; }; u=$(head -1 "$VERIFIED"); ref=''; [ -s "$VERIFIED_REF" ] && ref=$(head -1 "$VERIFIED_REF"); printf 'Tên file: '; read -r name; [ -n "$name" ] || name="media_$(date +%Y%m%d_%H%M%S)"; DRY_RUN=0; ffmpeg_download "$u" "$ref"; }
 show_formats(){ need_tools || return; ask_url || return; yt-dlp -F "$INPUT_URL"; }
@@ -309,7 +309,8 @@ parse_queue(){
 import json, sys
 from urllib.parse import urlparse
 try:
-    data = json.load(open(sys.argv[1], encoding="utf-8"))
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        data = json.load(stream)
 except Exception as exc:
     print(f"Queue JSON lỗi: {exc}", file=sys.stderr)
     sys.exit(2)
@@ -328,7 +329,7 @@ for item in items:
         continue
     if not all(isinstance(v, str) for v in (url, mode, referer)):
         continue
-    if any(ch in v for v in (url, mode, referer) for ch in ("\\t", "\\r", "\\n")):
+    if any(ch in value for value in (url, mode, referer) for ch in ("\t", "\r", "\n")):
         continue
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -337,24 +338,24 @@ for item in items:
         mode = "auto"
     if not referer:
         referer = url
-    print(f"{url}\\t{mode}\\t{referer}")
+    print(f"{url}\t{mode}\t{referer}")
 PY
     return $?
   fi
   local url mode referer
-  while IFS=$'\\t' read -r url mode referer || [ -n "${url:-}" ]; do
-    url="${url%$'\\r'}"; mode="${mode%$'\\r'}"; referer="${referer%$'\\r'}"
+  while IFS=$'\t' read -r url mode referer || [ -n "\${url:-}" ]; do
+    url="\${url%$'\r'}"; mode="\${mode%$'\r'}"; referer="\${referer%$'\r'}"
     case "$url" in ''|'#'*) continue;; esac
     valid_url "$url" || continue
     case "$mode" in auto|xray) ;; *) mode=auto;; esac
-    printf '%s\\t%s\\t%s\\n' "$url" "$mode" "${referer:-$url}" >> "$dest"
+    printf '%s\t%s\t%s\n' "$url" "$mode" "\${referer:-$url}" >> "$dest"
   done < "$file"
 }
 queue_run(){
   local q="$1"
   [ -f "$q" ] || { red 'Không tìm thấy queue.'; return 1; }
   parse_queue "$q" "$CACHE/queue.tsv" || return 1
-  local fingerprint qhash state_file u m r ok=0 fail=0 skipped=0 idx=0 start_idx=0 resume_idx=0
+  local fingerprint qhash state_file u m r ok=0 fail=0 skipped=0 idx=0 start_idx=0 resume_idx=0 item_ok
   fingerprint="$(sha256sum "$q" | awk '{print $1}')"
   qhash="$(printf '%s' "$fingerprint" | sha256sum | awk '{print substr($1,1,20)}')"
   state_file="$CACHE/queue_state_$qhash.tsv"
@@ -368,18 +369,20 @@ queue_run(){
   if [ "$CLI_JOBS" -gt 1 ]; then
     yellow "Termux: queue vẫn chạy tuần tự để tránh xung đột tệp (jobs=$CLI_JOBS)."
   fi
-  while IFS=$'\t' read -r u m r || [ -n "${u:-}" ]; do
+  while IFS=$'\t' read -r u m r || [ -n "\${u:-}" ]; do
     [ -n "$u" ] || continue
     idx=$((idx+1))
     if [ "$idx" -le "$start_idx" ]; then skipped=$((skipped+1)); continue; fi
     printf '[%s] %s\n' "$idx" "$u"
+    item_ok=0
     if [ "$m" = xray ]; then
-      if analyze_url "$u"; then ok=$((ok+1)); else fail=$((fail+1)); fi
+      if analyze_url "$u"; then ok=$((ok+1)); item_ok=1; else fail=$((fail+1)); fi
     else
-      if auto_download "$u" "$r"; then ok=$((ok+1)); else fail=$((fail+1)); fi
+      if auto_download "$u" "$r"; then ok=$((ok+1)); item_ok=1; else fail=$((fail+1)); fi
     fi
     if [ "$CLI_RESUME" = 1 ]; then
-      { printf 'fingerprint\t%s\n' "$fingerprint"; printf 'idx\t%s\n' "$idx"; } > "$state_file.tmp"
+      if [ "$item_ok" = 1 ] && [ "$idx" -eq $((resume_idx+1)) ]; then resume_idx="$idx"; fi
+      { printf 'fingerprint\t%s\n' "$fingerprint"; printf 'idx\t%s\n' "$resume_idx"; } > "$state_file.tmp"
       mv "$state_file.tmp" "$state_file"
     fi
   done < "$CACHE/queue.tsv"
