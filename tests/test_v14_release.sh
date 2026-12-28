@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$ROOT"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"
+mkdir -p "$HOME"
+
+echo "[1/10] Bash syntax"
+bash -n dowvideo_v9_1.sh
+bash -n dowvideo_v10_1.sh
+bash -n dowvideo_v12_0.sh
+bash -n dowvideo_v14_0.sh
+
+echo "[2/10] Version and help"
+[[ "$(bash dowvideo_v14_0.sh --version)" == "dowvideo V14.0.0" ]]
+bash dowvideo_v14_0.sh --help | grep -q "queue-check"
+
+echo "[3/10] URL classifier"
+[[ "$(bash dowvideo_v14_0.sh url-type https://cdn.example/video.m3u8)" == "HLS" ]]
+[[ "$(bash dowvideo_v14_0.sh url-type https://cdn.example/video.mpd)" == "DASH" ]]
+[[ "$(bash dowvideo_v14_0.sh url-type https://cdn.example/video.mp4)" == "VIDEO_FILE" ]]
+[[ "$(bash dowvideo_v14_0.sh url-type https://cdn.example/audio.m4a)" == "AUDIO_FILE" ]]
+
+echo "[4/10] Plan command performs no download"
+plan="$(bash dowvideo_v14_0.sh plan https://example.test/movie)"
+grep -q "DOWVIDEO V14.0.0 PLAN" <<< "$plan"
+grep -q "Plan only: no page request" <<< "$plan"
+plan_flag="$(bash dowvideo_v14_0.sh --plan --url https://example.test/movie)"
+grep -q "Plan only: no page request" <<< "$plan_flag"
+
+echo "[5/10] Watch interval validation"
+if bash dowvideo_v14_0.sh watch https://example.test/movie 10 2 >"$TMP/watch-short.log" 2>&1; then
+  echo "watch accepted an interval below 30s" >&2; exit 1
+fi
+grep -q "tối thiểu 30 giây" "$TMP/watch-short.log"
+if bash dowvideo_v14_0.sh watch https://example.test/movie 30 nope >"$TMP/watch-count.log" 2>&1; then
+  echo "watch accepted a non-numeric attempt count" >&2; exit 1
+fi
+grep -q "Watch count phải là số nguyên" "$TMP/watch-count.log"
+
+echo "[6/10] TSV queue validation"
+printf 'https://example.test/one.mp4\tauto\thttps://example.test\n# comment\nnot-a-url\n' > "$TMP/list.tsv"
+tsv_result="$(bash dowvideo_v14_0.sh queue-check "$TMP/list.tsv")"
+grep -q "Queue hợp lệ: 1 mục" <<< "$tsv_result"
+
+echo "[7/10] JSON queue validation and injection rejection"
+python - "$TMP/list.json" <<'PY'
+import json,sys
+json.dump({"items":[
+  {"url":"https://example.test/a.mp4","mode":"auto"},
+  {"url":"javascript:alert(1)","mode":"auto"},
+  {"url":"https://example.test/b.mp4\ninjected","mode":"auto"}
+]},open(sys.argv[1],"w"))
+PY
+json_result="$(bash dowvideo_v14_0.sh queue-check "$TMP/list.json")"
+grep -q "Queue hợp lệ: 1 mục" <<< "$json_result"
+
+echo "[8/10] Setup wizard writes config"
+printf '\\n\\n\\n\\n\\n\\n\\n\\n' | bash dowvideo_v14_0.sh wizard >"$TMP/wizard.log"
+test -s "$HOME/.config/dowvideo/config"
+grep -q '^DOWVIDEO_ADAPTIVE_FRAGS=' "$HOME/.config/dowvideo/config"
+grep -q '^DOWVIDEO_SUBS=' "$HOME/.config/dowvideo/config"
+grep -q '^DOWVIDEO_CHAPTERS=' "$HOME/.config/dowvideo/config"
+grep -q '^DOWVIDEO_RESUME=' "$HOME/.config/dowvideo/config"
+
+echo "[9/10] Self-test"
+bash dowvideo_v14_0.sh self-test
+
+echo "[10/10] Dashboard renders and exits"
+menu="$(printf '0\\n' | TERM=xterm bash dowvideo_v14_0.sh 2>&1)"
+grep -q "D O W V I D E O" <<< "$menu"
+grep -q "SYSTEM STATUS" <<< "$menu"
+grep -q "Watch URL" <<< "$menu"
+grep -q "Adaptive fragments toggle" <<< "$menu"
+if grep -Eq "render_menu: command not found|watch_url: command not found|print_plan: command not found|No such file or directory" <<< "$menu"; then
+  printf '%s\\n' "$menu"; exit 1
+fi
+if grep -q $'\\033\\[' <<< "$menu"; then
+  echo "unexpected ANSI escape in non-TTY smoke test" >&2; exit 1
+fi
+
+echo "V14 RELEASE CHECKS PASSED"
