@@ -406,7 +406,7 @@ PY
   [ -n "$asset_url" ] || { red "Release mới nhất không có asset $asset_key."; return 1; }
   work="$(mktemp -d "$CACHE/nm3u8.XXXXXX")" || return 1
   mkdir -p "$work/extract"
-  archive="$work/$(basename "${asset_url%%\?*}")"
+  archive="$work/$(basename "$asset_url")"
   if ! curl -fL --retry 3 --connect-timeout 15 --max-time 300 "$asset_url" -o "$archive"; then
     rm -rf "$work"; red 'Tải N_m3u8DL-RE thất bại.'; return 1
   fi
@@ -422,7 +422,7 @@ PY
   install_dir="$PREFIX/lib/dowvideo-nm3u8dlre"
   mkdir -p "$install_dir" "$PREFIX/bin" || { rm -rf "$work"; return 1; }
   cp -a "$(dirname "$found")/." "$install_dir/" || { rm -rf "$work"; return 1; }
-  chmod 755 "$install_dir/N_m3u8DL-RE"
+  install -m 755 "$found" "$install_dir/N_m3u8DL-RE" || { rm -rf "$work"; return 1; }
   wrapper="$PREFIX/bin/N_m3u8DL-RE"
   cat > "$wrapper" <<'SH'
 #!/data/data/com.termux/files/usr/bin/sh
