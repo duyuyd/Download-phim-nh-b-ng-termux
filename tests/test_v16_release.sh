@@ -64,7 +64,7 @@ json_result="$(bash dowvideo_v16_0.sh queue-check "$TMP/list.json")"
 grep -q "Queue hợp lệ: 1 mục" <<< "$json_result"
 
 echo "[8/10] Setup wizard writes config"
-printf '\n\n\n\n\n\n\n\n' | bash dowvideo_v16_0.sh wizard >"$TMP/wizard.log"
+printf '\n\n\n\n\n\n\n\n\n\n\n\n' | bash dowvideo_v16_0.sh wizard >"$TMP/wizard.log"
 test -s "$HOME/.config/dowvideo/config"
 grep -q '^DOWVIDEO_ADAPTIVE_FRAGS=' "$HOME/.config/dowvideo/config"
 grep -q '^DOWVIDEO_SUBS=' "$HOME/.config/dowvideo/config"
