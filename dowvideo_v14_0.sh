@@ -336,7 +336,7 @@ check_tools(){
 }
 check_optional_tools(){
   local found=0 browser=''
-  echo '=== CÔNG CỤ TÙY CHỌN ==='
+  echo '=== Công cụ TÙY CHỌN (không bắt buộc) ==='
   for x in aria2c node N_m3u8DL-RE termux-notification; do
     if command -v "$x" >/dev/null 2>&1; then
       green "[CÓ] $x: $(command -v "$x")"; found=1
