@@ -453,6 +453,72 @@ ffmpeg_download(){
   rm -rf "$work"
   return "$rc"
 }
+nm3u8dl_download(){
+  command -v N_m3u8DL-RE >/dev/null 2>&1 || { yellow 'N_m3u8DL-RE chưa cài; bỏ qua engine này.'; return 1; }
+  local url="$1" ref="$2" key work rc
+  key="$(printf '%s' "$url" | sha256sum | awk '{print substr($1,1,16)}')"
+  work="$CACHE/nm3u8_$key"
+  mkdir -p "$work" "$work/tmp"
+  check_disk || return 1
+  local -a args=(--save-dir "$work" --tmp-dir "$work/tmp" --auto-select --no-log)
+  [ -n "$ref" ] && args+=(--header "Referer: $ref")
+  case "$CLI_PRESET" in
+    720p) args+=(--select-video "res='<=720'");;
+    480p) args+=(--select-video "res='<=480'");;
+    worst) args+=(--select-video "for=worst");;
+    audio) args+=(--select-audio all --drop-video);;
+  esac
+  echo '[ENGINE] N_m3u8DL-RE — HLS/DASH đã probe'
+  N_m3u8DL-RE "${args[@]}" "$url" > "$work/nm3u8.log" 2>&1
+  rc=$?
+  tail -n 30 "$work/nm3u8.log"
+  if grep -Eiq 'captcha|verify you are human|hcaptcha|recaptcha|turnstile|widevine|playready|fairplay|drm|license acquisition|sign[ -]?in required|authentication required|http.*401|http.*403|access denied|forbidden' "$work/nm3u8.log"; then
+    if classify_access_block "$work/nm3u8.log" '' ''; then
+      show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"
+    else
+      red 'Engine báo nguồn bị giới hạn truy cập; đã dừng fallback.'
+    fi
+    record_failed "$url" access_guard
+    return 3
+  fi
+  if move_valid "$work" "$url"; then rm -rf "$work"; return 0; fi
+  rm -rf "$work"
+  return 1
+}
+aria2_download(){
+  command -v aria2c >/dev/null 2>&1 || { yellow 'aria2c chưa cài; bỏ qua engine này.'; return 1; }
+  local url="$1" ref="$2" path ext key work rc
+  path="$(printf '%s' "$url" | sed 's/[?#].*$//')"
+  ext="$(basename "$path" | awk -F. '{print $NF}' | tr 'A-Z' 'a-z')"
+  case "$ext" in mp4|mkv|webm|mov|m4v|mp3|m4a|aac|flac|ogg|wav) ;; *) yellow 'aria2 chỉ dùng cho media file có phần mở rộng được nhận diện.'; return 1;; esac
+  key="$(printf '%s' "$url" | sha256sum | awk '{print substr($1,1,16)}')"
+  work="$CACHE/aria2_$key"; mkdir -p "$work"
+  check_disk || return 1
+  local -a args=(--continue=true --max-tries="$MAX_RETRIES" --retry-wait=2 --timeout=25 --connect-timeout=15
+    --max-connection-per-server=8 --split=8 --min-split-size=1M --file-allocation=none
+    --allow-overwrite=false --auto-file-renaming=true --dir="$work" --out="direct.$ext")
+  [ -n "$ref" ] && args+=(--header="Referer: $ref")
+  [ -n "$CLI_RATE" ] && args+=(--max-overall-download-limit="$CLI_RATE")
+  [ -n "$CLI_PROXY" ] && args+=(--all-proxy="$CLI_PROXY")
+  [ -n "$CLI_COOKIES" ] && args+=(--load-cookies="$CLI_COOKIES")
+  pick_ua; args+=(--header="User-Agent: $UA")
+  echo '[ENGINE] aria2c — direct media file'
+  aria2c "${args[@]}" "$url" > "$work/aria2.log" 2>&1
+  rc=$?
+  tail -n 30 "$work/aria2.log"
+  if grep -Eiq 'captcha|verify you are human|hcaptcha|recaptcha|turnstile|widevine|playready|fairplay|drm|authentication required|http.*401|http.*403|access denied|forbidden' "$work/aria2.log"; then
+    if classify_access_block "$work/aria2.log" '' ''; then
+      show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"
+    else
+      red 'aria2 báo nguồn bị giới hạn truy cập; đã dừng fallback.'
+    fi
+    record_failed "$url" access_guard
+    return 3
+  fi
+  if [ "$rc" -eq 0 ] && move_valid "$work" "$url"; then rm -rf "$work"; return 0; fi
+  rm -rf "$work"
+  return 1
+}
 auto_scan(){ local page="$1" cand="$CACHE/auto.tsv" extra="$CACHE/extra.tsv" status kind where url depth=0; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$CACHE/auto.html" || return 1; _extract "$CACHE/auto.html" "$page" "$cand" >/dev/null || return 1; while [ "$depth" -lt "$IFRAME_MAX_DEPTH" ]; do depth=$((depth+1)); while IFS=$'\t' read -r status kind where url; do [[ "$kind" == IFRAME || "$kind" == PLAYER ]] || continue; curl -fLsS --max-time 15 -A "$(get_ua)" -e "$page" "$url" -o "$CACHE/nested.html" 2>/dev/null || continue; _extract "$CACHE/nested.html" "$url" "$extra" >/dev/null 2>&1 || true; [ -s "$extra" ] && cat "$extra" >> "$cand"; done < "$cand"; done; awk -F '\t' '!seen[$4]++' "$cand" > "$CACHE/auto.unique"; mv "$CACHE/auto.unique" "$cand"; local count=0; while IFS=$'\t' read -r status kind where url; do [[ "$status" == PLACEHOLDER* ]] && continue; count=$((count+1)); [ "$count" -le "$MAX_CANDIDATES_TO_TRY" ] || break; case "$kind" in HLS|DASH|MEDIA) if probe "$url" "$page" "$kind"; then ytdlp_download "$url" "$page" && return 0; [[ "$kind" == HLS || "$kind" == DASH ]] && ffmpeg_download "$url" "$page" && return 0; fi;; IFRAME|PLAYER|LINK) ytdlp_download "$url" "$page" && return 0;; esac; done < "$cand"; return 1; }
 auto_download(){ local page="$1"; save_page "$page"; if [ "$DRY_RUN" = 1 ]; then analyze_url "$page"; return $?; fi; local work="$CACHE/plugin_$$"; mkdir -p "$work"; try_plugins "$page" "$page" "$work" && move_valid "$work" "$page" && return 0; ytdlp_download "$page" "$page" && return 0; auto_scan "$page"; local rc=$?; [ "$rc" -eq 0 ] || [ "$SUPPRESS_FAILED" = 1 ] || record_failed "$page" no_valid_media; return "$rc"; }
 download_direct(){ need_tools || return; ask_url || return; auto_download "$INPUT_URL"; }
