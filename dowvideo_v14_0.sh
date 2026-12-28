@@ -16,7 +16,7 @@ MIN_FREE_MB="${DOWVIDEO_MIN_FREE_MB:-100}"
 MIN_DURATION=2 MIN_SIZE=65536 CONCURRENT_FRAGS=${DOWVIDEO_CONCURRENT_FRAGMENTS:-12} MAX_RETRIES=8
 IFRAME_MAX_DEPTH=2 MAX_CANDIDATES_TO_TRY=12
 DRY_RUN=0 NON_INTERACTIVE=0 CLI_URL='' CLI_AUTO=0 CLI_QUEUE='' CLI_JOBS=1 CLI_PROXY='' CLI_COOKIES='' CLI_RATE='' CLI_CLEANUP=0 CLI_STATS=0 LOG_FILE='' CLI_PRESET='best' CLI_AUDIO=0 CLI_TEMPLATE='' CLI_META=0 CLI_JSON=0 CLI_NOTIFY=0 LOG_FORMAT='text' FAILED_Q="$CACHE/failed.tsv"
-CLI_SUBS=0 CLI_CHAPTERS=0 CLI_RESUME=1 ADAPTIVE_FRAGS=1 PLAN_ONLY=0 TRACE_REDIRECTS=0 VERIFY_TYPES=0 WATCH_INTERVAL=300 WATCH_COUNT=0 WATCH_POSITION=0 SUPPRESS_FAILED=0
+CLI_SUBS=0 CLI_CHAPTERS=0 CLI_RESUME=1 ADAPTIVE_FRAGS="${DOWVIDEO_ADAPTIVE_FRAGS:-1}" PLAN_ONLY=0 TRACE_REDIRECTS=0 VERIFY_TYPES=0 WATCH_INTERVAL=300 WATCH_COUNT=0 WATCH_POSITION=0 SUPPRESS_FAILED=0
 PRESET_SET=0 AUDIO_SET=0 META_SET=0 NOTIFY_SET=0
 PAGE_URL='' INPUT_URL='' UA_IDX=0 SUBCMD='' NO_COLOR="${NO_COLOR:-0}"
 UA_POOL=(
@@ -146,6 +146,13 @@ esac
 if [ -n "$SUBCMD" ] || [ -n "$CLI_URL" ] || [ -n "$CLI_QUEUE" ] || [ "$CLI_STATS" = 1 ] || [ "$CLI_CLEANUP" = 1 ] || [ "$PLAN_ONLY" = 1 ]; then NON_INTERACTIVE=1; fi
 case "$LOG_FORMAT" in text|json) ;; *) echo 'log-format must be text or json' >&2; exit 2;; esac
 case "$CLI_PRESET" in best|1080p|720p|480p|worst|audio) ;; *) echo 'Invalid preset' >&2; exit 2;; esac
+case "$MAX_RETRIES" in ''|*[!0-9]*|0) MAX_RETRIES=8;; esac
+[ "$MAX_RETRIES" -gt 20 ] && MAX_RETRIES=20
+case "$CLI_JOBS" in ''|*[!0-9]*|0) CLI_JOBS=1;; esac
+[ "$CLI_JOBS" -gt 4 ] && CLI_JOBS=4
+if [ -n "$CLI_RATE" ] && ! [[ "$CLI_RATE" =~ ^[0-9]+([KkMmGg])?$ ]]; then echo 'Rate không hợp lệ (ví dụ 2M, 500K).' >&2; exit 2; fi
+if [ -n "$CLI_PROXY" ] && ! [[ "$CLI_PROXY" =~ ^(http|https|socks5|socks5h):// ]]; then echo 'Proxy URL không hợp lệ.' >&2; exit 2; fi
+if [ -n "$CLI_COOKIES" ] && [ ! -r "$CLI_COOKIES" ]; then echo 'Không đọc được cookies file.' >&2; exit 2; fi
 case "$CONCURRENT_FRAGS" in ''|*[!0-9]*) CONCURRENT_FRAGS=12;; esac
 [ "$CONCURRENT_FRAGS" -lt 4 ] && CONCURRENT_FRAGS=4
 [ "$CONCURRENT_FRAGS" -gt 16 ] && CONCURRENT_FRAGS=16
@@ -157,10 +164,17 @@ mkdir -p "$OUT" "$CACHE/jobs" "$(dirname "$FAILED_Q")"
 HTML="$CACHE/page.html" CANDIDATES="$CACHE/candidates.tsv" VERIFIED="$CACHE/verified_url.txt" VERIFIED_REF="$CACHE/verified_referer.txt"
 [ -s "$CACHE/page_url.txt" ] && PAGE_URL="$(head -n1 "$CACHE/page_url.txt")"
 if [ -n "$CLI_PROXY" ]; then export HTTP_PROXY="$CLI_PROXY" HTTPS_PROXY="$CLI_PROXY" http_proxy="$CLI_PROXY" https_proxy="$CLI_PROXY"; fi
-red(){ printf '\033[31m%s\033[0m\n' "$*" >&2; }
-green(){ printf '\033[32m%s\033[0m\n' "$*"; }
-yellow(){ printf '\033[33m%s\033[0m\n' "$*"; }
-blue(){ printf '\033[36m%s\033[0m\n' "$*"; }
+if [ -t 1 ] && [ "$NO_COLOR" != 1 ] && [ "\${TERM:-dumb}" != dumb ]; then
+  red(){ printf '\033[31m%s\033[0m\n' "$*" >&2; }
+  green(){ printf '\033[32m%s\033[0m\n' "$*"; }
+  yellow(){ printf '\033[33m%s\033[0m\n' "$*"; }
+  blue(){ printf '\033[36m%s\033[0m\n' "$*"; }
+else
+  red(){ printf '%s\n' "$*" >&2; }
+  green(){ printf '%s\n' "$*"; }
+  yellow(){ printf '%s\n' "$*"; }
+  blue(){ printf '%s\n' "$*"; }
+fi
 log(){
   [ -n "$LOG_FILE" ] || return 0
   mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null
@@ -343,12 +357,12 @@ PY
     return $?
   fi
   local url mode referer
-  while IFS=$'\t' read -r url mode referer || [ -n "\${url:-}" ]; do
-    url="\${url%$'\r'}"; mode="\${mode%$'\r'}"; referer="\${referer%$'\r'}"
+  while IFS=$'\t' read -r url mode referer || [ -n "${url:-}" ]; do
+    url="${url%$'\r'}"; mode="${mode%$'\r'}"; referer="${referer%$'\r'}"
     case "$url" in ''|'#'*) continue;; esac
     valid_url "$url" || continue
     case "$mode" in auto|xray) ;; *) mode=auto;; esac
-    printf '%s\t%s\t%s\n' "$url" "$mode" "\${referer:-$url}" >> "$dest"
+    printf '%s\t%s\t%s\n' "$url" "$mode" "${referer:-$url}" >> "$dest"
   done < "$file"
 }
 queue_run(){
@@ -369,7 +383,7 @@ queue_run(){
   if [ "$CLI_JOBS" -gt 1 ]; then
     yellow "Termux: queue vẫn chạy tuần tự để tránh xung đột tệp (jobs=$CLI_JOBS)."
   fi
-  while IFS=$'\t' read -r u m r || [ -n "\${u:-}" ]; do
+  while IFS=$'\t' read -r u m r || [ -n "${u:-}" ]; do
     [ -n "$u" ] || continue
     idx=$((idx+1))
     if [ "$idx" -le "$start_idx" ]; then skipped=$((skipped+1)); continue; fi
