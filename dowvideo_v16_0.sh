@@ -407,6 +407,7 @@ ytdlp_download(){
   [ -n "$CLI_PROXY" ] && a+=(--proxy "$CLI_PROXY")
   [ -n "$CLI_RATE" ] && a+=(--limit-rate "$CLI_RATE")
   [ "$CLI_META" = 1 ] && a+=(--write-info-json)
+  [ "$EMBED_META" = 1 ] && a+=(--embed-metadata)
   [ "$CLI_SUBS" = 1 ] && a+=(--write-subs --write-auto-subs --sub-langs 'vi,en' --embed-subs)
   [ "$CLI_CHAPTERS" = 1 ] && a+=(--split-chapters)
   [ "$CLI_RESUME" = 0 ] && a+=(--no-continue)
@@ -519,8 +520,106 @@ aria2_download(){
   rm -rf "$work"
   return 1
 }
-auto_scan(){ local page="$1" cand="$CACHE/auto.tsv" extra="$CACHE/extra.tsv" status kind where url depth=0; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$CACHE/auto.html" || return 1; _extract "$CACHE/auto.html" "$page" "$cand" >/dev/null || return 1; while [ "$depth" -lt "$IFRAME_MAX_DEPTH" ]; do depth=$((depth+1)); while IFS=$'\t' read -r status kind where url; do [[ "$kind" == IFRAME || "$kind" == PLAYER ]] || continue; curl -fLsS --max-time 15 -A "$(get_ua)" -e "$page" "$url" -o "$CACHE/nested.html" 2>/dev/null || continue; _extract "$CACHE/nested.html" "$url" "$extra" >/dev/null 2>&1 || true; [ -s "$extra" ] && cat "$extra" >> "$cand"; done < "$cand"; done; awk -F '\t' '!seen[$4]++' "$cand" > "$CACHE/auto.unique"; mv "$CACHE/auto.unique" "$cand"; local count=0; while IFS=$'\t' read -r status kind where url; do [[ "$status" == PLACEHOLDER* ]] && continue; count=$((count+1)); [ "$count" -le "$MAX_CANDIDATES_TO_TRY" ] || break; case "$kind" in HLS|DASH|MEDIA) if probe "$url" "$page" "$kind"; then ytdlp_download "$url" "$page" && return 0; [[ "$kind" == HLS || "$kind" == DASH ]] && ffmpeg_download "$url" "$page" && return 0; fi;; IFRAME|PLAYER|LINK) ytdlp_download "$url" "$page" && return 0;; esac; done < "$cand"; return 1; }
-auto_download(){ local page="$1"; save_page "$page"; if [ "$DRY_RUN" = 1 ]; then analyze_url "$page"; return $?; fi; local work="$CACHE/plugin_$$"; mkdir -p "$work"; try_plugins "$page" "$page" "$work" && move_valid "$work" "$page" && return 0; ytdlp_download "$page" "$page" && return 0; auto_scan "$page"; local rc=$?; [ "$rc" -eq 0 ] || [ "$SUPPRESS_FAILED" = 1 ] || record_failed "$page" no_valid_media; return "$rc"; }
+auto_scan(){
+  local page="$1" ref="$2" cand="$CACHE/auto.tsv" extra="$CACHE/extra.tsv"
+  local status kind where url depth=0 count=0 rc page_code nested_code
+  local -a a
+  echo '[AUTO] Đọc HTML công khai...'
+  pick_ua
+  a=(-sS -L --compressed --max-time 30 --max-redirs 8 -A "$UA" -D "$CACHE/auto.headers")
+  [ -n "$CLI_PROXY" ] && a+=(--proxy "$CLI_PROXY")
+  [ -n "$CLI_COOKIES" ] && a+=(--cookie "$CLI_COOKIES")
+  a+=(-o "$CACHE/auto.html" -w '%{http_code}' "$page")
+  page_code="$(curl "${a[@]}" 2>/dev/null)" || page_code=ERR
+  if classify_access_block "$CACHE/auto.html" "$CACHE/auto.headers" "$page_code"; then
+    show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"
+    record_failed "$page" "blocked_$BLOCK_KIND"
+    return 3
+  fi
+  case "$page_code" in 2*) ;; *) red "Không lấy được HTML (HTTP $page_code)."; return 1;; esac
+  _extract "$CACHE/auto.html" "$page" "$cand" >/dev/null || return 1
+
+  while [ "$depth" -lt "$IFRAME_MAX_DEPTH" ]; do
+    depth=$((depth+1))
+    while IFS=$'\t' read -r status kind where url; do
+      [[ "$kind" == IFRAME || "$kind" == PLAYER ]] || continue
+      nested_code="$(curl -sS -L --compressed --max-time 15 --max-redirs 5 -A "$UA" -e "$ref" -D "$CACHE/nested.headers" -o "$CACHE/nested.html" -w '%{http_code}' "$url" 2>/dev/null)" || nested_code=ERR
+      if classify_access_block "$CACHE/nested.html" "$CACHE/nested.headers" "$nested_code"; then
+        show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"
+        return 3
+      fi
+      [[ "$nested_code" == 2* ]] || continue
+      _extract "$CACHE/nested.html" "$url" "$extra" >/dev/null 2>&1 || true
+      [ -s "$extra" ] && cat "$extra" >> "$cand"
+    done < "$cand"
+  done
+
+  awk -F '\t' '!seen[$4]++' "$cand" > "$CACHE/auto.unique" && mv "$CACHE/auto.unique" "$cand"
+  [ -s "$cand" ] || { yellow 'Không tìm thấy ứng viên media công khai.'; return 1; }
+  if [ "$DRY_RUN" = 1 ] || [ "$PLAN_ONLY" = 1 ]; then cat "$cand"; return 0; fi
+
+  echo '[AUTO] Probe và chọn engine...'
+  while IFS=$'\t' read -r status kind where url; do
+    [ -n "$url" ] || continue
+    [[ "$status" == PLACEHOLDER* ]] && continue
+    count=$((count+1)); [ "$count" -le "$MAX_CANDIDATES_TO_TRY" ] || break
+    case "$kind" in
+      HLS|DASH)
+        probe "$url" "$ref" "$kind"; rc=$?
+        [ "$rc" -eq 3 ] && return 3
+        [ "$rc" -eq 0 ] || continue
+        if [ "$USE_NM3U8" = 1 ]; then
+          nm3u8dl_download "$url" "$ref"; rc=$?
+          [ "$rc" -eq 0 ] && return 0
+          [ "$rc" -eq 3 ] && return 3
+        fi
+        ytdlp_download "$url" "$ref"; rc=$?
+        [ "$rc" -eq 0 ] && return 0
+        [ "$rc" -eq 3 ] && return 3
+        ffmpeg_download "$url" "$ref" && return 0
+        ;;
+      MEDIA)
+        probe "$url" "$ref" "$kind"; rc=$?
+        [ "$rc" -eq 3 ] && return 3
+        [ "$rc" -eq 0 ] || continue
+        if [ "$USE_ARIA2" = 1 ]; then
+          aria2_download "$url" "$ref"; rc=$?
+          [ "$rc" -eq 0 ] && return 0
+          [ "$rc" -eq 3 ] && return 3
+        fi
+        ytdlp_download "$url" "$ref"; rc=$?
+        [ "$rc" -eq 0 ] && return 0
+        [ "$rc" -eq 3 ] && return 3
+        ffmpeg_download "$url" "$ref" && return 0
+        ;;
+      IFRAME|PLAYER|LINK)
+        ytdlp_download "$url" "$ref"; rc=$?
+        [ "$rc" -eq 0 ] && return 0
+        [ "$rc" -eq 3 ] && return 3
+        ;;
+    esac
+  done < "$cand"
+  return 1
+}
+auto_download(){
+  local page="$1" ref="$2" work="$CACHE/plugin_$$" rc
+  save_page "$page"
+  [ "$PLAN_ONLY" = 1 ] && { print_plan "$page"; return $?; }
+  [ "$DRY_RUN" = 1 ] && { analyze_url "$page"; return $?; }
+  mkdir -p "$work"
+  if try_plugins "$page" "$ref" "$work"; then
+    if move_valid "$work" "$page"; then rm -rf "$work"; return 0; fi
+  fi
+  rm -rf "$work"
+  echo '[AUTO] yt-dlp trực tiếp...'
+  ytdlp_download "$page" "$ref"; rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  [ "$rc" -eq 3 ] && return 3
+  echo '[AUTO] X-RAY HTML/iframe/media...'
+  auto_scan "$page" "$ref"; rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || record_failed "$page" no_valid_media
+  return "$rc"
+}
 download_direct(){ need_tools || return; ask_url || return; auto_download "$INPUT_URL"; }
 hls_download(){ need_tools || return; local u ref name; [ -s "$VERIFIED" ] || { ask_url || return; probe "$INPUT_URL" "${PAGE_URL:-}" AUTO || return 1; }; u=$(head -1 "$VERIFIED"); ref=''; [ -s "$VERIFIED_REF" ] && ref=$(head -1 "$VERIFIED_REF"); printf 'Tên file: '; read -r name; [ -n "$name" ] || name="media_$(date +%Y%m%d_%H%M%S)"; DRY_RUN=0; ffmpeg_download "$u" "$ref"; }
 show_formats(){ need_tools || return; ask_url || return; yt-dlp -F "$INPUT_URL"; }
