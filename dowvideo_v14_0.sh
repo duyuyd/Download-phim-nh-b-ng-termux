@@ -612,7 +612,7 @@ if [ "$NON_INTERACTIVE" = 1 ]; then
   valid_url "$CLI_URL" || { red 'URL không hợp lệ.'; exit 2; }
   if [ "$CLI_AUTO" = 1 ]; then auto_download "$CLI_URL" "$CLI_URL"; else analyze_url "$CLI_URL"; fi
   exit $?
-}
+fi
 
 disk_free_mb(){
   local k
@@ -621,7 +621,7 @@ disk_free_mb(){
 }
 paint(){
   local code="$1"; shift
-  if [ "$NO_COLOR" != 1 ] && [ -t 1 ] && [ "\${TERM:-dumb}" != dumb ]; then
+  if [ "$NO_COLOR" != 1 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then
     printf '\033[%sm%s\033[0m' "$code" "$*"
   else
     printf '%s' "$*"
@@ -630,7 +630,7 @@ paint(){
 term_width(){
   local dims w
   dims="$(stty size 2>/dev/null || true)"
-  w="\${dims##* }"
+  w="${dims##* }"
   case "$w" in ''|*[!0-9]*) w="$(tput cols 2>/dev/null || true)";; esac
   case "$w" in ''|*[!0-9]*) w=40;; esac
   [ "$w" -gt 44 ] && w=44
@@ -653,15 +653,15 @@ menu_stats(){
   printf '  Failed queue: %s  HLS fragments: %s\n' "$failed" "$CONCURRENT_FRAGS"
   printf '  Preset: %s  Audio:%s  Subs:%s  Chapters:%s\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_SUBS" "$CLI_CHAPTERS"
   local short_out="$OUT"
-  short_out="\${short_out/#$HOME/~}"
-  [ "\${#short_out}" -gt 29 ] && short_out="...\${short_out: -26}"
+  short_out="${short_out/#$HOME/~}"
+  [ "${#short_out}" -gt 29 ] && short_out="...${short_out: -26}"
   printf '  Save: %s\n' "$short_out"
   printf '  Adaptive: %s  Resume: %s  Meta: %s\n' "$ADAPTIVE_FRAGS" "$CLI_RESUME" "$CLI_META"
   printf '  Downloaded: %s GB\n' "$bytes"
 }
 render_menu(){
   term_width
-  if [ -t 1 ] && [ "\${TERM:-dumb}" != dumb ]; then printf '\033[H\033[2J'; fi
+  if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then printf '\033[H\033[2J'; fi
   printf '\n'; rule; printf '\n'
   paint '1;36' '       D O W V I D E O'; printf '\n'
   paint '2;37' '          V14.0.0 / TERMUX'; printf '\n\n'
