@@ -4,7 +4,7 @@
 # No CAPTCHA, DRM, login, or access-control bypass.
 set -u
 umask 077
-APP='dowvideo V14.0.2'
+APP='dowvideo V14.0.3'
 CACHE="${DOWVIDEO_CACHE:-$HOME/.cache/dowvideo}"
 BASE="${DOWVIDEO_BASE:-$HOME/downloads}"
 OUT="${DOWVIDEO_OUT:-$HOME/storage/downloads}"
@@ -196,6 +196,34 @@ log(){
   return 0
 }
 pause(){ [ "$NON_INTERACTIVE" = 1 ] && return; printf '\nNhấn Enter...'; IFS= read -r _; }
+BLOCK_KIND=''
+BLOCK_MESSAGE=''
+classify_access_block(){
+  local body="$1" headers="$2" code="$3" combined=''
+  [ -f "$body" ] && combined="$(head -c 524288 "$body" 2>/dev/null)"
+  [ -f "$headers" ] && combined="$combined
+$(tail -c 65536 "$headers" 2>/dev/null)"
+  BLOCK_KIND=''; BLOCK_MESSAGE=''
+  if grep -Eiq 'captcha|verify you are human|human verification|hcaptcha|recaptcha|turnstile' <<< "$combined"; then
+    BLOCK_KIND='CAPTCHA'
+    BLOCK_MESSAGE='Nguồn yêu cầu CAPTCHA. Hãy xác minh trực tiếp trên trang chính thức; DowVideo không giải hoặc vượt CAPTCHA.'
+  elif grep -Eiq 'widevine|playready|fairplay|encrypted.?media|content.?protection|drm|license acquisition|license server|pssh' <<< "$combined"; then
+    BLOCK_KIND='DRM'
+    BLOCK_MESSAGE='Nguồn có dấu hiệu bảo vệ DRM. Hãy dùng ứng dụng/trình phát chính thức được cấp quyền; DowVideo không gỡ DRM.'
+  elif grep -Eiq 'sign[ -]?in required|log[ -]?in required|authentication required|unauthorized|session expired|account required|members only' <<< "$combined" || [ "$code" = 401 ]; then
+    BLOCK_KIND='LOGIN'
+    BLOCK_MESSAGE='Nguồn yêu cầu đăng nhập hoặc phiên đã hết hạn. Hãy đăng nhập trực tiếp trên nền tảng và dùng phương thức tải được cho phép.'
+  elif grep -Eiq 'access denied|forbidden|not authorized|permission denied|geo.?restricted|geoblocked' <<< "$combined" || [ "$code" = 403 ]; then
+    BLOCK_KIND='ACCESS'
+    BLOCK_MESSAGE='Máy chủ từ chối truy cập. Hãy kiểm tra quyền hoặc liên hệ chủ nội dung; DowVideo không né giới hạn.'
+  fi
+  [ -n "$BLOCK_KIND" ]
+}
+show_access_block(){
+  red "ACCESS GUARD [$1]"
+  yellow "$2"
+  yellow 'Đã dừng retry/fallback để tránh lặp yêu cầu vào nguồn bị bảo vệ.'
+}
 valid_url(){ case "${1:-}" in http://*|https://*) return 0;; *) return 1;; esac; }
 ask_url(){ if [ "$NON_INTERACTIVE" = 1 ] && [ -n "$CLI_URL" ]; then INPUT_URL="$CLI_URL"; else printf 'Dán URL: '; IFS= read -r INPUT_URL; fi; valid_url "$INPUT_URL" || { red 'URL không hợp lệ.'; return 1; }; }
 get_ua(){ local n=${#UA_POOL[@]}; printf '%s' "${UA_POOL[$((UA_IDX%n))]}"; UA_IDX=$((UA_IDX+1)); }
@@ -221,8 +249,27 @@ _extract(){
   fi
   python "$analyzer" "$1" "$2" "$3"
 }
-analyze_url(){ local page="$1"; save_page "$page"; [ "$TRACE_REDIRECTS" = 1 ] && trace_redirects "$page"; echo '[1/3] Tải HTML công khai'; curl -fLsS --compressed --max-time 30 -A "$(get_ua)" "$page" -o "$HTML" || return 1; echo '[2/3] Trích xuất'; _extract "$HTML" "$page" "$CANDIDATES" || return 1; echo '[3/3] Hoàn tất: '"$CANDIDATES"; }
+analyze_url(){
+  local page="$1" code
+  save_page "$page"
+  [ "$TRACE_REDIRECTS" = 1 ] && trace_redirects "$page"
+  echo '[1/3] Đọc HTML công khai...'
+  code="$(curl -LsS --compressed --max-time 30 -A "$(get_ua)" -D "$CACHE/page_headers.txt" -o "$HTML" -w '%{http_code}' "$page" 2>/dev/null)" || code=ERR
+  if classify_access_block "$HTML" "$CACHE/page_headers.txt" "$code"; then
+    show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"
+    record_failed "$page" "blocked_$BLOCK_KIND"
+    return 3
+  fi
+  case "$code" in 2*) ;; *) red "Không lấy được HTML (HTTP $code)."; return 1;; esac
+  echo '[2/3] Trích xuất ứng viên media...'
+  _extract "$HTML" "$page" "$CANDIDATES" || return 1
+  echo '[3/3] Hoàn tất: '"$CANDIDATES"
+}
 probe(){ local url="$1" ref="$2" kind="$3" body="$CACHE/probe.body" hdr="$CACHE/probe.hdr" code ctype; : > "$body"; : > "$hdr"; if [[ "$kind" == HLS || "$kind" == DASH ]]; then code=$(curl -LsS --compressed --max-time 20 --range 0-65535 -A "$(get_ua)" -e "$ref" -D "$hdr" -o "$body" -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; else code=$(curl -ILsS --max-time 15 -A "$(get_ua)" -e "$ref" -D "$hdr" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null) || code=ERR; fi; ctype=$(grep -i '^content-type:' "$hdr" | tail -1 | tr -d '\r'); echo "HTTP $code ${ctype:-}";
+  if classify_access_block "$body" "$hdr" "$code"; then
+    show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"
+    return 3
+  fi
   if [ "$VERIFY_TYPES" = 1 ] && [[ "$code" == 2* ]]; then
     case "$kind" in
       MEDIA) [[ "$ctype" =~ ^(video/|application/octet-stream|binary/octet-stream) ]] || { yellow "Content-Type không phải video: ${ctype:-unknown}"; return 1; };;
@@ -289,7 +336,17 @@ ytdlp_download(){
   fi
   while [ "$try" -le 3 ]; do
     echo "[TURBO] lần $try/3 | fragments=$frags | preset=$CLI_PRESET | resume=$CLI_RESUME | subs=$CLI_SUBS | chapters=$CLI_CHAPTERS"
-    yt-dlp "${a[@]}" "$url"; rc=$?
+    yt-dlp "${a[@]}" "$url" 2>&1 | tee "$work/yt-dlp.log"
+    rc=${PIPESTATUS[0]}
+    if grep -Eiq 'captcha|verify you are human|hcaptcha|recaptcha|turnstile|widevine|playready|fairplay|drm|license acquisition|sign[ -]?in required|log[ -]?in required|authentication required|http error 401|http error 403|access denied|forbidden' "$work/yt-dlp.log"; then
+      if classify_access_block "$work/yt-dlp.log" '' ''; then
+        show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"
+      else
+        red 'Nguồn có dấu hiệu bị giới hạn truy cập; đã dừng fallback/retry.'
+      fi
+      record_failed "$url" access_guard
+      return 3
+    fi
     move_valid "$work" "$url" && return 0
     [ "$rc" = 0 ] && break
     [ "$try" -lt 3 ] && sleep "$((try * 2))"
