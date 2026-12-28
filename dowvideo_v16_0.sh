@@ -621,7 +621,19 @@ auto_download(){
   return "$rc"
 }
 download_direct(){ need_tools || return; ask_url || return; auto_download "$INPUT_URL"; }
-hls_download(){ need_tools || return; local u ref name; [ -s "$VERIFIED" ] || { ask_url || return; probe "$INPUT_URL" "${PAGE_URL:-}" AUTO || return 1; }; u=$(head -1 "$VERIFIED"); ref=''; [ -s "$VERIFIED_REF" ] && ref=$(head -1 "$VERIFIED_REF"); printf 'Tên file: '; read -r name; [ -n "$name" ] || name="media_$(date +%Y%m%d_%H%M%S)"; DRY_RUN=0; ffmpeg_download "$u" "$ref"; }
+hls_download(){
+  need_tools || return 1
+  local u ref rc
+  [ -s "$VERIFIED" ] || { ask_url || return 1; probe "$INPUT_URL" "${PAGE_URL:-}" AUTO || return $?; }
+  u="$(head -n1 "$VERIFIED")"; ref=''
+  [ -s "$VERIFIED_REF" ] && ref="$(head -n1 "$VERIFIED_REF")"
+  if [ "$USE_NM3U8" = 1 ]; then
+    nm3u8dl_download "$u" "$ref"; rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    [ "$rc" -eq 3 ] && return 3
+  fi
+  ffmpeg_download "$u" "$ref"
+}
 show_formats(){ need_tools || return; ask_url || return; yt-dlp -F "$INPUT_URL"; }
 http_diag(){ ask_url || return; curl -ILsS --max-time 20 -A "$(get_ua)" "$INPUT_URL" | grep -Ei 'HTTP/|content-type:|content-length:|accept-ranges:|location:'|tail -12; }
 check_tools(){
@@ -640,7 +652,7 @@ check_tools(){
 check_optional_tools(){
   local found=0 browser=''
   echo '=== Công cụ TÙY CHỌN (không bắt buộc) ==='
-  for x in aria2c node N_m3u8DL-RE termux-notification; do
+  for x in aria2c node N_m3u8DL-RE termux-notification flock; do
     if command -v "$x" >/dev/null 2>&1; then
       green "[CÓ] $x: $(command -v "$x")"; found=1
     else
@@ -673,6 +685,18 @@ install_chromium(){
   browser="$(command -v chromium-browser 2>/dev/null || command -v chromium 2>/dev/null || true)"
   [ -n "$browser" ] || { red 'Gói Chromium cài xong nhưng chưa tìm thấy lệnh chạy.'; return 1; }
   green "Chromium: $browser"
+}
+install_aria2(){
+  command -v aria2c >/dev/null 2>&1 && { green "aria2c đã có: $(aria2c --version 2>/dev/null | head -n1)"; return 0; }
+  pkg install -y aria2 || return 1
+  command -v aria2c >/dev/null 2>&1 || { red 'Không tìm thấy aria2c sau khi cài aria2.'; return 1; }
+  green "aria2c: $(aria2c --version 2>/dev/null | head -n1)"
+}
+install_flock(){
+  command -v flock >/dev/null 2>&1 && { green 'flock đã có.'; return 0; }
+  pkg install -y util-linux || return 1
+  command -v flock >/dev/null 2>&1 || { red 'Gói util-linux cài xong nhưng không tìm thấy flock.'; return 1; }
+  green 'flock đã cài và sẵn sàng khóa ghi.'
 }
 install_nm3u8dlre(){
   local machine asset_key api_json asset_url work archive found install_dir wrapper
@@ -748,11 +772,13 @@ install_optional_tools(){
   [ -n "${PREFIX:-}" ] || { red 'Không xác định được PREFIX của Termux.'; return 1; }
   local failed=0
   echo '=== CÀI TOÀN BỘ CÔNG CỤ TÙY CHỌN CÒN THIẾU ==='
-  echo 'Node.js LTS + Chromium (X11) + N_m3u8DL-RE Android Bionic'
+  echo 'Node.js LTS + Chromium (X11) + N_m3u8DL-RE + aria2 + flock'
   pkg update -y || return 1
   install_nodejs || failed=1
   install_chromium || failed=1
   install_nm3u8dlre || failed=1
+  install_aria2 || failed=1
+  install_flock || failed=1
   echo
   check_optional_tools
   if [ "$failed" = 0 ]; then
@@ -931,6 +957,14 @@ run_wizard(){
   case "$v" in y|Y|yes|YES) CLI_CHAPTERS=1;; n|N|no|NO) CLI_CHAPTERS=0;; esac
   printf 'Resume partial downloads y/N [%s]: ' "$CLI_RESUME"; IFS= read -r v
   case "$v" in y|Y|yes|YES) CLI_RESUME=1;; n|N|no|NO) CLI_RESUME=0;; esac
+  printf 'Prefer N_m3u8DL-RE for HLS/DASH y/N [%s]: ' "$USE_NM3U8"; IFS= read -r v
+  case "$v" in y|Y|yes|YES) USE_NM3U8=1;; n|N|no|NO) USE_NM3U8=0;; esac
+  printf 'Use aria2 for direct media files y/N [%s]: ' "$USE_ARIA2"; IFS= read -r v
+  case "$v" in y|Y|yes|YES) USE_ARIA2=1;; n|N|no|NO) USE_ARIA2=0;; esac
+  printf 'Embed metadata y/N [%s]: ' "$EMBED_META"; IFS= read -r v
+  case "$v" in y|Y|yes|YES) EMBED_META=1;; n|N|no|NO) EMBED_META=0;; esac
+  printf 'Lock output writes with flock y/N [%s]: ' "$USE_FLOCK"; IFS= read -r v
+  case "$v" in y|Y|yes|YES) USE_FLOCK=1;; n|N|no|NO) USE_FLOCK=0;; esac
   mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
   {
     printf '# dowvideo V16.0.0 config\n'
@@ -945,6 +979,10 @@ run_wizard(){
     printf 'DOWVIDEO_SUBS=%q\n' "$CLI_SUBS"
     printf 'DOWVIDEO_CHAPTERS=%q\n' "$CLI_CHAPTERS"
     printf 'DOWVIDEO_RESUME=%q\n' "$CLI_RESUME"
+    printf 'DOWVIDEO_USE_NM3U8=%q\n' "$USE_NM3U8"
+    printf 'DOWVIDEO_USE_ARIA2=%q\n' "$USE_ARIA2"
+    printf 'DOWVIDEO_EMBED_META=%q\n' "$EMBED_META"
+    printf 'DOWVIDEO_USE_FLOCK=%q\n' "$USE_FLOCK"
   } > "$tmp"
   chmod 600 "$tmp" && mv "$tmp" "$CONF" && green "Đã lưu cấu hình: $CONF"
 }
@@ -952,6 +990,7 @@ show_current_settings(){
   printf 'APP=%s\nOUT=%s\nCACHE=%s\nCONF=%s\n' "$APP" "$OUT" "$CACHE" "$CONF"
   printf 'PRESET=%s AUDIO=%s META=%s NOTIFY=%s JSON=%s\n' "$CLI_PRESET" "$CLI_AUDIO" "$CLI_META" "$CLI_NOTIFY" "$CLI_JSON"
   printf 'HLS_FRAGMENTS=%s ADAPTIVE=%s SUBS=%s CHAPTERS=%s RESUME=%s MIN_FREE_MB=%s\n' "$CONCURRENT_FRAGS" "$ADAPTIVE_FRAGS" "$CLI_SUBS" "$CLI_CHAPTERS" "$CLI_RESUME" "$MIN_FREE_MB"
+  printf 'ENGINE_NM3U8=%s ENGINE_ARIA2=%s EMBED_META=%s FLOCK=%s\n' "$USE_NM3U8" "$USE_ARIA2" "$EMBED_META" "$USE_FLOCK"
   [ -f "$CONF" ] && { echo '--- config ---'; cat "$CONF"; } || echo 'Config chưa có.'
 }
 self_test(){
@@ -998,7 +1037,8 @@ print_plan(){
   echo "=== DOWVIDEO V16.0.0 PLAN ==="
   printf 'URL: %s\nOutput: %s\nPreset: %s\nAudio-only: %s\nSubs: %s\nChapters: %s\n' "$url" "$OUT" "$CLI_PRESET" "$CLI_AUDIO" "$CLI_SUBS" "$CLI_CHAPTERS"
   printf 'Fragments: %s (adaptive=%s)\nRetries: %s\nResume: %s\nRate: %s\n' "$CONCURRENT_FRAGS" "$ADAPTIVE_FRAGS" "$MAX_RETRIES" "$CLI_RESUME" "${CLI_RATE:-unlimited}"
-  echo 'Flow: yt-dlp direct -> X-RAY HTML/iframe -> verified source -> yt-dlp/FFmpeg.'
+  printf 'Engines: N_m3u8DL=%s aria2=%s embed=%s flock=%s\n' "$USE_NM3U8" "$USE_ARIA2" "$EMBED_META" "$USE_FLOCK"
+  echo 'Flow: yt-dlp direct -> X-RAY -> probe/access guard -> optional engines -> FFmpeg fallback.'
   echo 'Plan only: no page request or media download is performed.'
 }
 watch_url(){
@@ -1116,6 +1156,7 @@ menu_stats(){
   [ "${#short_out}" -gt 29 ] && short_out="...${short_out: -26}"
   printf '  Save: %s\n' "$short_out"
   printf '  Adaptive: %s  Resume: %s  Meta: %s\n' "$ADAPTIVE_FRAGS" "$CLI_RESUME" "$CLI_META"
+  printf '  Engines: N_m3u8DL=%s aria2=%s embed=%s flock=%s\n' "$USE_NM3U8" "$USE_ARIA2" "$EMBED_META" "$USE_FLOCK"
   printf '  Downloaded: %s GB\n' "$bytes"
 }
 render_menu(){
@@ -1137,8 +1178,9 @@ render_menu(){
   heading '05 PREFERENCES'
   menu_item 19 'Quality preset'; menu_item 20 'Audio-only toggle'; menu_item 21 'Metadata toggle'; menu_item 22 'Android notification'; menu_item 23 'Setup wizard'; menu_item 25 'View configuration'
   menu_item 30 'Subtitles toggle'; menu_item 31 'Chapters toggle'; menu_item 32 'Resume toggle'; menu_item 33 'Adaptive fragments toggle'; menu_item 34 'Install missing optional tools'
+  menu_item 35 'N_m3u8DL-RE HLS/DASH engine'; menu_item 36 'aria2 direct-file engine'; menu_item 37 'Embed metadata'; menu_item 38 'Lock output writes'; menu_item 39 'Adaptive probe mode (0/1/2)'
   rule; printf '  '; paint '1;32' '00'; printf '  Exit\n'; rule
-  printf '\n  '; paint '1;36' 'SELECT'; printf '  [00-34] > '
+  printf '\n  '; paint '1;36' 'SELECT'; printf '  [00-39] > '
 }
 
 analyze_page(){ need_tools || return; ask_url && analyze_url "$INPUT_URL"; }
@@ -1169,6 +1211,11 @@ show_menu(){
       32) [ "$CLI_RESUME" = 1 ] && CLI_RESUME=0 || CLI_RESUME=1; echo "Resume=$CLI_RESUME"; pause;;
       33) [ "$ADAPTIVE_FRAGS" = 1 ] && ADAPTIVE_FRAGS=0 || ADAPTIVE_FRAGS=1; echo "Adaptive=$ADAPTIVE_FRAGS"; pause;;
       34) install_optional_tools; pause;;
+      35) [ "$USE_NM3U8" = 1 ] && USE_NM3U8=0 || USE_NM3U8=1; echo "N_m3u8DL-RE=$USE_NM3U8"; pause;;
+      36) [ "$USE_ARIA2" = 1 ] && USE_ARIA2=0 || USE_ARIA2=1; echo "aria2=$USE_ARIA2"; pause;;
+      37) [ "$EMBED_META" = 1 ] && EMBED_META=0 || EMBED_META=1; echo "Embed metadata=$EMBED_META"; pause;;
+      38) [ "$USE_FLOCK" = 1 ] && USE_FLOCK=0 || USE_FLOCK=1; echo "flock=$USE_FLOCK"; pause;;
+      39) ADAPTIVE_FRAGS=$(( (ADAPTIVE_FRAGS + 1) % 3 )); echo "Adaptive mode=$ADAPTIVE_FRAGS (0=off, 1=TTFB, 2=throughput)"; pause;;
       00|0) exit 0;; *) red 'Lựa chọn không hợp lệ.'; sleep 1;;
     esac
   done
