@@ -678,12 +678,13 @@ show_menu(){
       21) [ "$CLI_META" = 1 ] && CLI_META=0 || CLI_META=1; echo "Metadata=$CLI_META"; pause;;
       22) [ "$CLI_NOTIFY" = 1 ] && CLI_NOTIFY=0 || CLI_NOTIFY=1; echo "Notify=$CLI_NOTIFY"; pause;;
       23) run_wizard; pause;; 24) self_test; pause;; 25) show_current_settings; pause;;
-      26) printf 'URL: '; IFS= read -r u; printf 'Interval seconds [%s]: ' "$WATCH_INTERVAL"; IFS= read -r iv; case "$iv" in ''|*[!0-9]*) iv="$WATCH_INTERVAL";; esac; printf 'Attempts (0=infinite): '; IFS= read -r cnt; case "$cnt" in ''|*[!0-9]*) cnt=0;; esac; WATCH_INTERVAL="$iv"; WATCH_COUNT="$cnt"; watch_url "$u"; pause;;
+      26) printf 'URL: '; IFS= read -r u; trace_redirects "$u"; pause;;
       27) printf 'URL: '; IFS= read -r u; print_plan "$u"; pause;;
       28) resume_queue; pause;;
-      29) [ "$CLI_SUBS" = 1 ] && CLI_SUBS=0 || CLI_SUBS=1; echo "Subtitles=$CLI_SUBS"; pause;;
-      30) [ "$CLI_CHAPTERS" = 1 ] && CLI_CHAPTERS=0 || CLI_CHAPTERS=1; echo "Chapters=$CLI_CHAPTERS"; pause;;
-      31) [ "$CLI_RESUME" = 1 ] && CLI_RESUME=0 || CLI_RESUME=1; echo "Resume=$CLI_RESUME"; pause;;
+      29) printf 'URL: '; IFS= read -r u; printf 'Interval seconds [%s]: ' "$WATCH_INTERVAL"; IFS= read -r iv; case "$iv" in ''|*[!0-9]*) iv="$WATCH_INTERVAL";; esac; [ "$iv" -lt 30 ] && iv=30; printf 'Attempts (0=infinite): '; IFS= read -r cnt; case "$cnt" in ''|*[!0-9]*) cnt=0;; esac; WATCH_INTERVAL="$iv"; WATCH_COUNT="$cnt"; watch_url "$u"; pause;;
+      30) [ "$CLI_SUBS" = 1 ] && CLI_SUBS=0 || CLI_SUBS=1; echo "Subs=$CLI_SUBS"; pause;;
+      31) [ "$CLI_CHAPTERS" = 1 ] && CLI_CHAPTERS=0 || CLI_CHAPTERS=1; echo "Chapters=$CLI_CHAPTERS"; pause;;
+      32) [ "$CLI_RESUME" = 1 ] && CLI_RESUME=0 || CLI_RESUME=1; echo "Resume=$CLI_RESUME"; pause;;
       33) [ "$ADAPTIVE_FRAGS" = 1 ] && ADAPTIVE_FRAGS=0 || ADAPTIVE_FRAGS=1; echo "Adaptive=$ADAPTIVE_FRAGS"; pause;;
       00|0) exit 0;; *) red 'Lựa chọn không hợp lệ.'; sleep 1;;
     esac
