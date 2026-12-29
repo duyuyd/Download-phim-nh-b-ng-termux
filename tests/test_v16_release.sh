@@ -14,14 +14,14 @@ bash -n dowvideo_v12_0.sh
 bash -n dowvideo_v16_0.sh
 
 echo "[2/10] Version and help"
-[[ "$(bash dowvideo_v16_0.sh --version)" == "dowvideo V16.0.0" ]]
+[[ "$(bash dowvideo_v16_0.sh --version)" == "dowvideo V16.0.1" ]]
 bash dowvideo_v16_0.sh --help | grep -q "queue-check"
 bash dowvideo_v16_0.sh --help | grep -q "install-optional"
 bash dowvideo_v16_0.sh --help | grep -q -- "--nm3u8dl"
 bash dowvideo_v16_0.sh --help | grep -q -- "--aria2"
 bash dowvideo_v16_0.sh --help | grep -q -- "--adaptive-probe"
 engine_flags="$(bash dowvideo_v16_0.sh --nm3u8dl --aria2 --embed-metadata --flock --adaptive-probe --version)"
-[[ "$engine_flags" == "dowvideo V16.0.0" ]]
+[[ "$engine_flags" == "dowvideo V16.0.1" ]]
 
 echo "[3/10] URL classifier"
 [[ "$(bash dowvideo_v16_0.sh url-type https://cdn.example/video.m3u8)" == "HLS" ]]
@@ -31,7 +31,7 @@ echo "[3/10] URL classifier"
 
 echo "[4/10] Plan command performs no download"
 plan="$(bash dowvideo_v16_0.sh plan https://example.test/movie)"
-grep -q "DOWVIDEO V16.0.0 PLAN" <<< "$plan"
+grep -q "DOWVIDEO V16.0.1 PLAN" <<< "$plan"
 grep -q "Plan only: no page request" <<< "$plan"
 plan_flag="$(bash dowvideo_v16_0.sh --plan --url https://example.test/movie)"
 grep -q "Plan only: no page request" <<< "$plan_flag"
