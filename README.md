@@ -18,7 +18,7 @@
 
 ## DowVideo V16 MAX
 
-**Current V16 line:** dowvideo_v16_0.sh · **Version:** 16.0.0
+**Current V16 line:** dowvideo_v16_0.sh · **Version:** 16.0.1
 
 V16 is built on the V14 stable core and keeps the existing data locations: ~/.cache/dowvideo, ~/.config/dowvideo, and ~/storage/downloads. It adds selectable HLS/DASH and direct-file engines, bounded adaptive probing, output write locking, embedded metadata, and a protected-source guard. N_m3u8DL-RE and aria2 are optional and disabled by default; no CAPTCHA, DRM, login, or access-control bypass is provided.
 
@@ -53,7 +53,7 @@ Choose **34 — Install missing optional tools** to install/check Node.js LTS, C
 | 38 | flock | Lock output moves and append-only records |
 | 39 | Adaptive probe mode | 0 off, 1 source TTFB, 2 source throughput |
 
-The same features can be selected with --nm3u8dl --aria2 --embed-metadata --flock --adaptive-probe. Queue processing remains sequential on Android. All output is FFprobe-validated before being moved into the download folder.
+The same features can be selected with --nm3u8dl --aria2 --embed-metadata --flock --adaptive-probe. A V16.0.1 hotfix also restores ISO timestamps and adds an atomic directory-lock fallback for Android filesystems where `flock` returns `Function not implemented`. The normal AUTO path now treats a validated yt-dlp result as complete instead of proceeding to X-RAY. Queue processing remains sequential on Android. All output is FFprobe-validated before being moved into the download folder.
 
 ## ✨ Tính năng
 
