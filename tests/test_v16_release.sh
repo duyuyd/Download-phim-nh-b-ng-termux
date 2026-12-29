@@ -82,6 +82,10 @@ grep -q "access guard detects CAPTCHA" <<< "$selftest_log"
 grep -q "access guard detects DRM" <<< "$selftest_log"
 grep -q "access guard detects login wall" <<< "$selftest_log"
 grep -q "access guard detects HTTP 403" <<< "$selftest_log"
+grep -q "timestamp helper" <<< "$selftest_log"
+grep -q "Android flock ENOSYS fallback" <<< "$selftest_log"
+! grep -q "now_iso: command not found" <<< "$selftest_log"
+! grep -q "flock: Function not implemented" <<< "$selftest_log"
 
 
 echo "[10/10] Dashboard renders and exits"
