@@ -1097,6 +1097,24 @@ self_test(){
   append_row "$rows" "$(printf 'one\ttest')"
   grep -Fq "$(printf 'one\ttest')" "$rows" && green '[OK] atomic append helper' || { red '[FAIL] append helper'; fail=1; }
 
+  local stamp old_out
+  stamp="$(now_iso)"
+  [ -n "$stamp" ] && green '[OK] timestamp helper' || { red '[FAIL] timestamp helper'; fail=1; }
+
+  # Simulate Termux where flock exists but the filesystem returns ENOSYS.
+  (
+    flock(){ return 1; }
+    USE_FLOCK=1
+    append_row "$tmp/flock-fallback.tsv" 'fallback-record' || exit 1
+    grep -Fqx 'fallback-record' "$tmp/flock-fallback.tsv" || exit 1
+    [ ! -d "$tmp/flock-fallback.tsv.lockdir" ] || exit 1
+    old_out="$OUT"
+    OUT="$tmp/out"
+    mkdir -p "$OUT" "$tmp/empty-work"
+    if move_valid "$tmp/empty-work" "https://example.test/empty"; then exit 1; fi
+    [ ! -d "$OUT/.dowvideo-output.lockdir" ] || exit 1
+  ) && green '[OK] Android flock ENOSYS fallback' || { red '[FAIL] Android lock fallback'; fail=1; }
+
   old_adaptive="$ADAPTIVE_FRAGS"
   selected="$( ( curl(){ printf '300000|1.0'; }; ADAPTIVE_FRAGS=2; adaptive_fragments 'https://media.example/test.m3u8' ) )"
   case "$selected" in 4|[0-9]|1[0-6]) green "[OK] adaptive throughput mode ($selected)";; *) red '[FAIL] adaptive throughput mode'; fail=1;; esac
