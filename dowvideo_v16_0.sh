@@ -255,14 +255,49 @@ valid_url(){ case "${1:-}" in http://*|https://*) return 0;; *) return 1;; esac;
 ask_url(){ if [ "$NON_INTERACTIVE" = 1 ] && [ -n "$CLI_URL" ]; then INPUT_URL="$CLI_URL"; else printf 'Dán URL: '; IFS= read -r INPUT_URL; fi; valid_url "$INPUT_URL" || { red 'URL không hợp lệ.'; return 1; }; }
 get_ua(){ local n=${#UA_POOL[@]}; printf '%s' "${UA_POOL[$((UA_IDX%n))]}"; UA_IDX=$((UA_IDX+1)); }
 save_page(){ PAGE_URL="$1"; printf '%s\n' "$1" > "$CACHE/page_url.txt"; }
+
+now_iso(){
+  date -Iseconds 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || printf 'unknown'
+}
+acquire_dir_lock(){
+  local lock_dir="$1" tries=0 owner=''
+  while ! mkdir "$lock_dir" 2>/dev/null; do
+    owner=''
+    [ -r "$lock_dir/pid" ] && IFS= read -r owner < "$lock_dir/pid"
+    if [[ "$owner" =~ ^[0-9]+$ ]] && ! kill -0 "$owner" 2>/dev/null; then
+      rm -f "$lock_dir/pid" 2>/dev/null || true
+      rmdir "$lock_dir" 2>/dev/null || true
+      continue
+    fi
+    tries=$((tries+1))
+    [ "$tries" -lt 100 ] || { red "Hết thời gian chờ khóa: $lock_dir"; return 1; }
+    sleep 0.1
+  done
+  printf '%s\n' "$BASHPID" > "$lock_dir/pid" || { rmdir "$lock_dir" 2>/dev/null || true; return 1; }
+}
+release_dir_lock(){
+  rm -f "$1/pid" 2>/dev/null || true
+  rmdir "$1" 2>/dev/null || true
+}
 append_row(){
-  local target="$1" row="$2"
+  local target="$1" row="$2" lock_dir rc
   mkdir -p "$(dirname "$target")" 2>/dev/null || return 1
-  if [ "$USE_FLOCK" = 1 ] && command -v flock >/dev/null 2>&1; then
-    ( flock -x 9 || exit 1; printf '%s\n' "$row" >> "$target" ) 9>"$target.lock"
-  else
+  if [ "$USE_FLOCK" = 1 ]; then
+    # Android can expose flock but reject the underlying filesystem operation.
+    # Try flock, then use an atomic mkdir lock when flock is unsupported.
+    if command -v flock >/dev/null 2>&1; then
+      if ( flock -x 9 2>/dev/null && printf '%s\n' "$row" >> "$target" ) 9>"$target.lock" 2>/dev/null; then
+        return 0
+      fi
+    fi
+    lock_dir="$target.lockdir"
+    acquire_dir_lock "$lock_dir" || return 1
     printf '%s\n' "$row" >> "$target"
+    rc=$?
+    release_dir_lock "$lock_dir"
+    return "$rc"
   fi
+  printf '%s\n' "$row" >> "$target"
 }
 record(){
   local url="$1" out="$2" status="$3" size="$4" dur="$5"
@@ -334,19 +369,25 @@ validate_file(){ local f="$1" s d v; [ -s "$f" ] || return 1; s=$(wc -c < "$f"|t
 unique_dest(){ local stem="$1" ext="$2" n=0 p; while :; do p="$OUT/$stem${n:+_$n}.$ext"; [ -e "$p" ] || { printf '%s' "$p"; return; }; n=$((n+1)); done; }
 move_valid_unlocked(){ local work="$1" src="$2" f dest fp; while IFS= read -r -d '' f; do if validate_file "$f"; then fp=$(fingerprint "$f"); if grep -Fq "$fp" "$FP_FILE" 2>/dev/null; then yellow 'Fingerprint đã từng xuất hiện; vẫn giữ bản tải mới để tránh xóa nhầm.'; fi; dest=$(unique_dest "$(basename "${f%.*}")" "${f##*.}"); mv "$f" "$dest" || return 1; append_row "$FP_FILE" "$(printf '%s\t%s' "$fp" "$dest")"; local s d; s=$(wc -c < "$dest"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$dest" 2>/dev/null|head -1); record "$src" "$dest" ok "$s" "$d"; if [ "$CLI_META" = 1 ]; then local info="${f%.*}.info.json" target="${dest%.*}.info.json"; [ -f "$info" ] && mv "$info" "$target"; fi; green "Đã lưu video hợp lệ: $dest"; report_success "$src" "$dest"; return 0; fi; yellow "Loại tệp không hợp lệ: $(basename "$f")"; rm -f "$f"; done < <(find "$work" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.ts' -o -iname '*.m4a' -o -iname '*.mp3' \) -print0); return 1; }
 move_valid(){
+  local rc lock_dir
   if [ "$USE_FLOCK" = 1 ] && command -v flock >/dev/null 2>&1; then
     (
       exec 9>"$OUT/.dowvideo-output.lock"
-      flock -x 9 || exit 1
+      flock -x 9 2>/dev/null || exit 200
       move_valid_unlocked "$@"
-    )
-  else
-    if [ "$USE_FLOCK" = 1 ] && [ "$LOCK_WARNED" = 0 ]; then
-      yellow 'flock chưa có; cần cài util-linux để khóa ghi liên tiến trình.'
-      LOCK_WARNED=1
-    fi
-    move_valid_unlocked "$@"
+    ) 2>/dev/null
+    rc=$?
+    [ "$rc" -ne 200 ] && return "$rc"
   fi
+  if [ "$USE_FLOCK" = 1 ]; then
+    lock_dir="$OUT/.dowvideo-output.lockdir"
+    acquire_dir_lock "$lock_dir" || return 1
+    move_valid_unlocked "$@"
+    rc=$?
+    release_dir_lock "$lock_dir"
+    return "$rc"
+  fi
+  move_valid_unlocked "$@"
 }
 format_selector(){
   case "$CLI_PRESET" in
@@ -618,7 +659,7 @@ auto_scan(){
   return 1
 }
 auto_download(){
-  local page="$1" ref="$1" work="$CACHE/plugin_$" rc
+  local page="$1" ref="$1" work="$CACHE/plugin_${BASHPID}" rc
   [ "$#" -ge 2 ] && ref="$2"
   save_page "$page"
   [ "$PLAN_ONLY" = 1 ] && { print_plan "$page"; return $?; }
