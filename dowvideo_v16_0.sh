@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# dowvideo V16.0.0
+# dowvideo V16.0.1
 # Public/authorized media downloader for Termux.
 # No CAPTCHA, DRM, login, or access-control bypass.
 set -u
 umask 077
-APP='dowvideo V16.0.0'
+APP='dowvideo V16.0.1'
 CACHE="${DOWVIDEO_CACHE:-$HOME/.cache/dowvideo}"
 BASE="${DOWVIDEO_BASE:-$HOME/downloads}"
 OUT="${DOWVIDEO_OUT:-$HOME/storage/downloads}"
@@ -27,7 +27,7 @@ UA_POOL=(
 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36')
 usage(){
 cat <<'HELP'
-dowvideo V16.0.0 - Termux Media Manager
+dowvideo V16.0.1 - Termux Media Manager
 
 CÁCH DÙNG:
   bash dowvideo_v16_0.sh                    Mở menu
@@ -947,11 +947,11 @@ print(json.dumps({"time":datetime.datetime.now().astimezone().isoformat(),"statu
 PY
   fi
   if [ "$CLI_NOTIFY" = 1 ] && command -v termux-notification >/dev/null 2>&1; then
-    termux-notification --title "dowvideo V16.0.0" --content "$(basename "$output")" 2>/dev/null || true
+    termux-notification --title "dowvideo V16.0.1" --content "$(basename "$output")" 2>/dev/null || true
   fi
 }
 doctor(){
-  echo "dowvideo V16.0.0 doctor"
+  echo "dowvideo V16.0.1 doctor"
   local x
   for x in bash curl python yt-dlp ffmpeg ffprobe sha256sum; do
     command -v "$x" >/dev/null 2>&1 && echo "[OK] $x: $(command -v "$x")" || echo "[MISSING] $x"
@@ -1038,7 +1038,7 @@ run_wizard(){
   case "$v" in y|Y|yes|YES) USE_FLOCK=1;; n|N|no|NO) USE_FLOCK=0;; esac
   mkdir -p "$OUT" "$CACHE" "$(dirname "$CONF")"; tmp="$CONF.tmp.$$"
   {
-    printf '# dowvideo V16.0.0 config\n'
+    printf '# dowvideo V16.0.1 config\n'
     printf 'DOWVIDEO_OUT=%q\n' "$OUT"
     printf 'DOWVIDEO_CONCURRENT_FRAGMENTS=%q\n' "$CONCURRENT_FRAGS"
     printf 'DOWVIDEO_ADAPTIVE_FRAGS=%q\n' "$ADAPTIVE_FRAGS"
@@ -1138,7 +1138,7 @@ trace_redirects(){
 }
 print_plan(){
   local url="$1"
-  echo "=== DOWVIDEO V16.0.0 PLAN ==="
+  echo "=== DOWVIDEO V16.0.1 PLAN ==="
   printf 'URL: %s\nOutput: %s\nPreset: %s\nAudio-only: %s\nSubs: %s\nChapters: %s\n' "$url" "$OUT" "$CLI_PRESET" "$CLI_AUDIO" "$CLI_SUBS" "$CLI_CHAPTERS"
   printf 'Fragments: %s (adaptive=%s)\nRetries: %s\nResume: %s\nRate: %s\n' "$CONCURRENT_FRAGS" "$ADAPTIVE_FRAGS" "$MAX_RETRIES" "$CLI_RESUME" "${CLI_RATE:-unlimited}"
   printf 'Engines: N_m3u8DL=%s aria2=%s embed=%s flock=%s\n' "$USE_NM3U8" "$USE_ARIA2" "$EMBED_META" "$USE_FLOCK"
@@ -1273,7 +1273,7 @@ render_menu(){
   if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then printf '\033[H\033[2J'; fi
   printf '\n'; rule; printf '\n'
   paint '1;36' '       D O W V I D E O'; printf '\n'
-  paint '2;37' '          V16.0.0 / TERMUX'; printf '\n\n'
+  paint '2;37' '          V16.0.1 / TERMUX'; printf '\n\n'
   menu_stats; rule
   heading '01 PHAN TICH'
   menu_item 1 'X-RAY scan page'; menu_item 2 'Verify media candidate'; menu_item 10 'HTTP diagnostics'; menu_item 18 'URL type detector'; menu_item 26 'Redirect chain'
