@@ -612,7 +612,9 @@ nm3u8dl_download(){
     record_failed "$url" access_guard
     return 3
   fi
-  if move_valid "$work" "$url"; then rm -rf "$work"; return 0; fi
+  move_valid "$work" "$url"; local move_rc=$?
+  [ "$move_rc" -eq 0 ] && { rm -rf "$work"; return 0; }
+  [ "$move_rc" -eq 4 ] && { rm -rf "$work"; return 4; }
   rm -rf "$work"
   return 1
 }
@@ -646,7 +648,11 @@ aria2_download(){
     record_failed "$url" access_guard
     return 3
   fi
-  if [ "$rc" -eq 0 ] && move_valid "$work" "$url"; then rm -rf "$work"; return 0; fi
+  if [ "$rc" -eq 0 ]; then
+    move_valid "$work" "$url"; local move_rc=$?
+    [ "$move_rc" -eq 0 ] && { rm -rf "$work"; return 0; }
+    [ "$move_rc" -eq 4 ] && { rm -rf "$work"; return 4; }
+  fi
   rm -rf "$work"
   return 1
 }
@@ -680,13 +686,11 @@ auto_scan(){
       [ -n "$url" ] || continue
       grep -Fqx "$url" "$visited" 2>/dev/null && continue
       printf '%s\n' "$url" >> "$visited"
-      fetched=$((fetched+1))
-      [ "$fetched" -le 8 ] || break
+      fetched=$((fetched+1)); [ "$fetched" -le 8 ] || break
       UA="$(get_ua)"
       nested_code="$(curl -sS -L --compressed --max-time 15 --max-redirs 5 -A "$UA" -e "$ref" -D "$CACHE/nested.headers" -o "$CACHE/nested.html" -w '%{http_code}' "$url" 2>/dev/null)" || nested_code=ERR
       if classify_access_block "$CACHE/nested.html" "$CACHE/nested.headers" "$nested_code"; then
-        show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"
-        return 3
+        show_access_block "$BLOCK_KIND" "$BLOCK_MESSAGE"; return 3
       fi
       [[ "$nested_code" == 2* ]] || continue
       : > "$extra"
@@ -714,11 +718,16 @@ auto_scan(){
           nm3u8dl_download "$url" "$ref"; rc=$?
           [ "$rc" -eq 0 ] && return 0
           [ "$rc" -eq 3 ] && return 3
+          [ "$rc" -eq 4 ] && return 4
         fi
         ytdlp_download "$url" "$ref"; rc=$?
         [ "$rc" -eq 0 ] && return 0
         [ "$rc" -eq 3 ] && return 3
-        ffmpeg_download "$url" "$ref" && return 0
+        [ "$rc" -eq 4 ] && return 4
+        ffmpeg_download "$url" "$ref"; rc=$?
+        [ "$rc" -eq 0 ] && return 0
+        [ "$rc" -eq 3 ] && return 3
+        [ "$rc" -eq 4 ] && return 4
         ;;
       MEDIA)
         probe "$url" "$ref" "$kind"; rc=$?
@@ -728,16 +737,22 @@ auto_scan(){
           aria2_download "$url" "$ref"; rc=$?
           [ "$rc" -eq 0 ] && return 0
           [ "$rc" -eq 3 ] && return 3
+          [ "$rc" -eq 4 ] && return 4
         fi
         ytdlp_download "$url" "$ref"; rc=$?
         [ "$rc" -eq 0 ] && return 0
         [ "$rc" -eq 3 ] && return 3
-        ffmpeg_download "$url" "$ref" && return 0
+        [ "$rc" -eq 4 ] && return 4
+        ffmpeg_download "$url" "$ref"; rc=$?
+        [ "$rc" -eq 0 ] && return 0
+        [ "$rc" -eq 3 ] && return 3
+        [ "$rc" -eq 4 ] && return 4
         ;;
       IFRAME|PLAYER|LINK)
         ytdlp_download "$url" "$ref"; rc=$?
         [ "$rc" -eq 0 ] && return 0
         [ "$rc" -eq 3 ] && return 3
+        [ "$rc" -eq 4 ] && return 4
         ;;
     esac
   done < "$cand"
@@ -1200,6 +1215,26 @@ self_test(){
     if move_valid "$tmp/empty-work" "https://example.test/empty"; then exit 1; fi
     [ ! -d "$OUT/.dowvideo-output.lockdir" ] || exit 1
   ) && green '[OK] Android flock ENOSYS fallback' || { red '[FAIL] Android lock fallback'; fail=1; }
+
+  # Invalid outputs are retained in rejected/ instead of being deleted.
+  local old_cache="$CACHE" old_out="$OUT" old_fp="$FP_FILE" old_history="$HISTORY" old_flock="$USE_FLOCK" quarantine_rc
+  CACHE="$tmp/quarantine-cache"; OUT="$tmp/quarantine-out"
+  FP_FILE="$CACHE/fingerprints.tsv"; HISTORY="$CACHE/history.tsv"; USE_FLOCK=0
+  mkdir -p "$CACHE" "$OUT" "$tmp/quarantine-work"
+  python - "$tmp/quarantine-work/not-media.mp4" <<'PY'
+import sys
+with open(sys.argv[1], "wb") as f:
+    f.write(b"<!doctype html><html><body>" + b"x" * 70000 + b"</body></html>")
+PY
+  move_valid_unlocked "$tmp/quarantine-work" "https://example.test/media"
+  quarantine_rc=$?
+  if [ "$quarantine_rc" -eq 4 ] && find "$CACHE/rejected" -type f -name 'not-media.mp4.invalid.*' | grep -q .; then
+    green '[OK] invalid media preserved in rejected/'
+  else
+    red '[FAIL] invalid media quarantine'; fail=1
+  fi
+  grep -q 'HTML' "$CACHE/rejected.tsv" && green '[OK] rejection reason recorded' || { red '[FAIL] rejection reason missing'; fail=1; }
+  CACHE="$old_cache"; OUT="$old_out"; FP_FILE="$old_fp"; HISTORY="$old_history"; USE_FLOCK="$old_flock"
 
   old_adaptive="$ADAPTIVE_FRAGS"
   selected="$( ( curl(){ printf '300000|1.0'; }; ADAPTIVE_FRAGS=2; adaptive_fragments 'https://media.example/test.m3u8' ) )"
