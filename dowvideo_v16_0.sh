@@ -365,9 +365,92 @@ probe(){ local url="$1" ref="$2" kind="$3" body="$CACHE/probe.body" hdr="$CACHE/
   if head -c 8192 "$body" | grep -q '^#EXTM3U'; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if grep -Eqi '<MPD([ >])' "$body"; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; if [[ "$code" == 2* ]] && [[ "$ctype" =~ (video/|octet-stream) ]]; then printf '%s\n' "$url" > "$VERIFIED"; printf '%s\n' "$ref" > "$VERIFIED_REF"; return 0; fi; return 1; }
 verify_candidate(){ [ -s "$CANDIDATES" ] || { red 'Chạy mục 1 trước.'; return 1; }; awk -F '\t' '{printf "%2d. %-24s %-7s %s\n",NR,$1,$2,$4}' "$CANDIDATES"; printf 'Chọn số: '; read -r n; [[ "$n" =~ ^[0-9]+$ ]] || return 1; IFS=$'\t' read -r status kind where url < <(sed -n "${n}p" "$CANDIDATES"); [[ "$status" == PLACEHOLDER* ]] && { red 'Placeholder.'; return 1; }; probe "$url" "${PAGE_URL:-}" "$kind"; }
 fingerprint(){ local f="$1" s h t; s=$(wc -c < "$f"|tr -d ' '); h=$(head -c 1048576 "$f"|sha256sum|awk '{print $1}'); t=$(tail -c 1048576 "$f"|sha256sum|awk '{print $1}'); printf '%s:%s:%s' "$s" "$h" "$t"; }
-validate_file(){ local f="$1" s d v; [ -s "$f" ] || return 1; s=$(wc -c < "$f"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" 2>/dev/null|head -1); if [ "$CLI_AUDIO" = 1 ] || [ "$CLI_PRESET" = audio ]; then v=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null|head -1); else v=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null|head -1); fi; [ -n "$v" ] && [ -n "$d" ] && [ "$s" -ge "$MIN_SIZE" ] && awk -v d="$d" -v m="$MIN_DURATION" 'BEGIN{exit !(d>=m)}'; }
+validate_file_reason(){
+  local f="$1" size dur stream html
+  [ -s "$f" ] || { printf 'Tệp rỗng hoặc không tồn tại'; return 0; }
+  size="$(wc -c < "$f" 2>/dev/null | tr -d ' ')"
+  case "$size" in ''|*[!0-9]*) printf 'Không xác định được dung lượng'; return 0;; esac
+  html="$(head -c 8192 "$f" 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+  if printf '%s' "$html" | grep -Eqi '<!doctype html|<html|captcha|cloudflare|access denied|verify you are human|sign in'; then
+    printf 'Máy chủ trả về HTML/trang chặn thay vì media'
+    return 0
+  fi
+  [ "$size" -ge "$MIN_SIZE" ] || { printf 'Tệp quá nhỏ: %s bytes (tối thiểu %s)' "$size" "$MIN_SIZE"; return 0; }
+  dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" 2>/dev/null | head -n1)"
+  [ -n "$dur" ] || { printf 'FFprobe không đọc được container/media'; return 0; }
+  if awk -v d="$dur" -v m="$MIN_DURATION" 'BEGIN{exit !((d+0)<(m+0))}'; then
+    printf 'Thời lượng media quá ngắn: %s giây (tối thiểu %s)' "$dur" "$MIN_DURATION"
+    return 0
+  fi
+  if [ "$CLI_AUDIO" = 1 ] || [ "$CLI_PRESET" = audio ]; then
+    stream="$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null | head -n1)"
+    [ -n "$stream" ] || { printf 'Không tìm thấy luồng âm thanh'; return 0; }
+  else
+    stream="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null | head -n1)"
+    [ -n "$stream" ] || { printf 'Không tìm thấy luồng hình ảnh'; return 0; }
+  fi
+  printf 'Không đạt tiêu chí xác minh media'
+}
+validate_file(){
+  local f="$1" size dur stream
+  [ -s "$f" ] || return 1
+  size="$(wc -c < "$f" 2>/dev/null | tr -d ' ')"
+  case "$size" in ''|*[!0-9]*) return 1;; esac
+  [ "$size" -ge "$MIN_SIZE" ] || return 1
+  dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" 2>/dev/null | head -n1)"
+  [ -n "$dur" ] || return 1
+  if [ "$CLI_AUDIO" = 1 ] || [ "$CLI_PRESET" = audio ]; then
+    stream="$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null | head -n1)"
+  else
+    stream="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of csv=p=0 "$f" 2>/dev/null | head -n1)"
+  fi
+  [ -n "$stream" ] || return 1
+  awk -v d="$dur" -v m="$MIN_DURATION" 'BEGIN{exit !((d+0)>=(m+0))}'
+}
+quarantine_invalid_file(){
+  local f="$1" reason="$2" rejected="$CACHE/rejected" target sidecar
+  mkdir -p "$rejected" || return 1
+  target="$rejected/$(basename "$f").invalid.$(date +%s).$BASHPID"
+  while [ -e "$target" ]; do target="$target.x"; done
+  if mv "$f" "$target"; then
+    sidecar="${f%.*}.info.json"
+    [ -f "$sidecar" ] && mv "$sidecar" "$target.info.json"
+    append_row "$CACHE/rejected.tsv" "$(printf '%s\t%s\t%s' "$(now_iso)" "$target" "$reason")"
+    yellow "Tệp lỗi đã được giữ lại để kiểm tra: $target"
+    yellow "Lý do: $reason"
+    return 0
+  fi
+  yellow "Không chuyển được tệp lỗi; vẫn giữ nguyên tại: $f"
+  return 1
+}
 unique_dest(){ local stem="$1" ext="$2" n=0 p; while :; do p="$OUT/$stem${n:+_$n}.$ext"; [ -e "$p" ] || { printf '%s' "$p"; return; }; n=$((n+1)); done; }
-move_valid_unlocked(){ local work="$1" src="$2" f dest fp; while IFS= read -r -d '' f; do if validate_file "$f"; then fp=$(fingerprint "$f"); if grep -Fq "$fp" "$FP_FILE" 2>/dev/null; then yellow 'Fingerprint đã từng xuất hiện; vẫn giữ bản tải mới để tránh xóa nhầm.'; fi; dest=$(unique_dest "$(basename "${f%.*}")" "${f##*.}"); mv "$f" "$dest" || return 1; append_row "$FP_FILE" "$(printf '%s\t%s' "$fp" "$dest")"; local s d; s=$(wc -c < "$dest"|tr -d ' '); d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$dest" 2>/dev/null|head -1); record "$src" "$dest" ok "$s" "$d"; if [ "$CLI_META" = 1 ]; then local info="${f%.*}.info.json" target="${dest%.*}.info.json"; [ -f "$info" ] && mv "$info" "$target"; fi; green "Đã lưu video hợp lệ: $dest"; report_success "$src" "$dest"; return 0; fi; yellow "Loại tệp không hợp lệ: $(basename "$f")"; rm -f "$f"; done < <(find "$work" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.ts' -o -iname '*.m4a' -o -iname '*.mp3' \) -print0); return 1; }
+move_valid_unlocked(){
+  local work="$1" src="$2" f dest fp size dur info invalid=0
+  while IFS= read -r -d '' f; do
+    if validate_file "$f"; then
+      fp="$(fingerprint "$f")"
+      if [ -f "$FP_FILE" ] && grep -Fq "$fp" "$FP_FILE" 2>/dev/null; then
+        yellow 'Fingerprint đã từng xuất hiện; vẫn giữ bản tải mới để tránh xóa nhầm.'
+      fi
+      dest="$(unique_dest "$(basename "${f%.*}")" "${f##*.}")"
+      mv "$f" "$dest" || return 1
+      append_row "$FP_FILE" "$(printf '%s\t%s' "$fp" "$dest")"
+      size="$(wc -c < "$dest" | tr -d ' ')"
+      dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$dest" 2>/dev/null | head -n1)"
+      record "$src" "$dest" ok "$size" "$dur"
+      info="${f%.*}.info.json"
+      [ "$CLI_META" = 1 ] && [ -f "$info" ] && mv "$info" "${dest%.*}.info.json"
+      green "Đã lưu media hợp lệ: $dest"
+      report_success "$src" "$dest"
+      return 0
+    fi
+    info="$(validate_file_reason "$f")"
+    quarantine_invalid_file "$f" "$info" || true
+    invalid=1
+  done < <(find "$work" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.ts' -o -iname '*.m4a' -o -iname '*.mp3' -o -iname '*.aac' -o -iname '*.flac' \) -print0)
+  [ "$invalid" -eq 1 ] && return 4
+  return 1
+}
 move_valid(){
   local rc lock_dir
   if [ "$USE_FLOCK" = 1 ] && command -v flock >/dev/null 2>&1; then
@@ -474,7 +557,9 @@ ytdlp_download(){
       record_failed "$url" access_guard
       return 3
     fi
-    move_valid "$work" "$url" && return 0
+    move_valid "$work" "$url"; local move_rc=$?
+    [ "$move_rc" -eq 0 ] && return 0
+    [ "$move_rc" -eq 4 ] && { record_failed "$url" invalid_media_preserved; return 4; }
     [ "$rc" = 0 ] && break
     [ "$try" -lt 3 ] && sleep "$((try * 2))"
     try=$((try+1))
@@ -673,6 +758,7 @@ auto_download(){
   ytdlp_download "$page" "$ref"; rc=$?
   [ "$rc" -eq 0 ] && return 0
   [ "$rc" -eq 3 ] && return 3
+  [ "$rc" -eq 4 ] && { red 'yt-dlp kết thúc nhưng media không đạt FFprobe; đã giữ tệp lỗi trong cache/rejected. Dừng AUTO, không quét lại trang.'; return 4; }
   echo '[AUTO] X-RAY HTML/iframe/media...'
   auto_scan "$page" "$ref"; rc=$?
   [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || record_failed "$page" no_valid_media
